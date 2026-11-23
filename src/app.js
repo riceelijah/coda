@@ -1638,9 +1638,26 @@ function ask(head, label, value) {
 // of bars (or the caret bar).
 
 const repBar = () => state.caret.bar;
+// Choosing a mark the bar already has removes it; the menu shows a ✓ on the ones it has.
 function barMark(k, val) {
   const b = repBar(), m = state.score.measures[b], on = val === true ? !m[k] : m[k] !== val;
-  if (edit((sc) => M.setBarMark(sc, b, k, on && val))) message(`${on ? "" : "Removed: "}${k === "jump" ? M.JUMPS[val] : document.getElementById("r-" + k).textContent} at bar ${M.barNumber(state.score, b)}`);
+  const name = k === "jump" ? M.JUMPS[val] : $("r-" + k).dataset.label || $("r-" + k).textContent;
+  if (edit((sc) => M.setBarMark(sc, b, k, on && val))) message(`${on ? "" : "Removed: "}${name} at bar ${M.barNumber(state.score, b)}`);
+}
+const REP_KEYS = [...M.BAR_FLAGS, "repEnd", "jump", "volta"];
+const hasRepeats = () => REP_KEYS.some((k) => state.score.measures[repBar()]?.[k] !== undefined);
+// The bars of the ending the caret bar is in (an ending can span several bars).
+function endingRun(b) {
+  const ms = state.score.measures, v = ms[b].volta;
+  let a = b, z = b;
+  while (a > 0 && M.sameVolta(ms[a - 1].volta, v)) a--;
+  while (z + 1 < ms.length && M.sameVolta(ms[z + 1].volta, v)) z++;
+  return [a, z];
+}
+function clearRepeats() {
+  const b = repBar(), [a, z] = state.score.measures[b].volta ? endingRun(b) : [b, b];
+  if (edit((sc) => { for (const k of REP_KEYS.slice(0, -1)) M.setBarMark(sc, b, k, false); return M.setVolta(sc, a, z, null); }))
+    message(`Repeat marks removed from bar ${M.barNumber(state.score, b)}`);
 }
 // text above a note and rehearsal marks (DESIGN §30): empty removes
 async function noteText() {
@@ -1750,7 +1767,8 @@ async function repeatTimes() {
   edit((sc) => M.setBarMark(sc, b, "repEnd", +v));
 }
 async function ending(nums) {
-  const a = state.sel && state.selEnd ? state.sel.bar : repBar(), z = state.sel && state.selEnd ? state.selEnd.bar : a;
+  let a = state.sel && state.selEnd ? state.sel.bar : repBar(), z = state.sel && state.selEnd ? state.selEnd.bar : a;
+  if (!nums && a === z && state.score.measures[a].volta) [a, z] = endingRun(a); // remove the whole ending
   if (nums === "?") {
     const v = await ask("Ending", "Numbers, such as 1, 2 or 1-3", state.score.measures[a].volta?.join(", ") || "1, 2");
     if (v === null) return;
@@ -1843,9 +1861,10 @@ const CMD = {
     edit((sc) => M.deleteMeasure(sc, b));
   }, on: () => state.score.measures.length > 1 },
   "b-attrs": { run: () => openAttrs() },
-  ...Object.fromEntries(M.BAR_FLAGS.map((k) => ["r-" + k, { run: () => barMark(k, true) }])),
-  "r-repEnd": { run: () => barMark("repEnd", 2) },
-  "r-times": { run: () => repeatTimes() },
+  ...Object.fromEntries(M.BAR_FLAGS.map((k) => ["r-" + k, { run: () => barMark(k, true), checked: () => !!state.score.measures[repBar()][k] }])),
+  "r-repEnd": { run: () => barMark("repEnd", 2), checked: () => state.score.measures[repBar()].repEnd === 2 },
+  "r-times": { run: () => repeatTimes(), checked: () => state.score.measures[repBar()].repEnd > 2 },
+  "r-clear": { run: () => clearRepeats(), on: hasRepeats },
   "b-tempo": { run: () => tempoFrom() },
   ...Object.fromEntries(["rit", "accel", "atempo"].map((k) => ["t-" + k, { run: () => setRamp(k) }])),
   "t-none": { run: () => setRamp(null), on: () => !!state.score.measures[repBar()]?.ramp },
@@ -1857,10 +1876,10 @@ const CMD = {
   "b-transpose": { run: () => openTranspose() },
   "n-respell": { run: () => { const s = state.sel, r = range(); edit((sc) => M.respell(sc, s.staff, r.map((p) => ({ bar: p.bar, idx: p.idx })))); }, on: hasSel },
   "n-finger": { run: () => fingering(), on: hasSel },
-  ...Object.fromEntries(Object.keys(M.JUMPS).map((j) => ["r-" + j, { run: () => barMark("jump", j) }])),
-  "r-volta1": { run: () => ending([1]) },
-  "r-volta2": { run: () => ending([2]) },
-  "r-volta": { run: () => ending("?") },
+  ...Object.fromEntries(Object.keys(M.JUMPS).map((j) => ["r-" + j, { run: () => barMark("jump", j), checked: () => state.score.measures[repBar()].jump === j }])),
+  "r-volta1": { run: () => ending([1]), checked: () => state.score.measures[repBar()].volta?.join() === "1" },
+  "r-volta2": { run: () => ending([2]), checked: () => state.score.measures[repBar()].volta?.join() === "2" },
+  "r-volta": { run: () => ending("?"), checked: () => !!state.score.measures[repBar()].volta && !["1", "2"].includes(state.score.measures[repBar()].volta.join()) },
   "r-novolta": { run: () => ending(null), on: () => !!state.score.measures[repBar()].volta },
   "m-details": { run: () => openSetup(false) },
   "m-instruments": { run: () => openInstruments() },
@@ -1889,6 +1908,12 @@ function enableItems(list) {
   for (const b of list.querySelectorAll("button")) {
     const c = CMD[b.dataset.cmd || b.id];
     b.disabled = !!(c && c.on && !c.on());
+    if (c?.checked) { // a mark this bar has: ✓, and choosing it again removes it
+      b.dataset.label ||= b.textContent;
+      const on = c.checked();
+      b.setAttribute("role", "menuitemcheckbox"); b.setAttribute("aria-checked", on);
+      b.textContent = (on ? "✓ " : "") + b.dataset.label;
+    }
   }
 }
 
@@ -1938,13 +1963,19 @@ function onContext(e) {
     state.selEnd = null;
   }
   refresh();
-  openCtx(e.clientX, e.clientY, idx !== null ? CTX_NOTE : CTX_STAFF);
+  openCtx(e.clientX, e.clientY, withRepeats(idx !== null ? CTX_NOTE : CTX_STAFF));
+}
+// A bar with repeat marks: right-click can change or remove them (DESIGN §28).
+function withRepeats(ids) {
+  if (!hasRepeats()) return ids;
+  const m = state.score.measures[repBar()];
+  return [...ids, "-", ...(m.repEnd ? ["r-times"] : []), ...(m.volta ? ["r-volta"] : []), "r-clear"];
 }
 
 // Shift+F10 or the Menu key: open it at the caret bar.
 function ctxFromKeyboard() {
   const r = $("caret-hl").getBoundingClientRect();
-  openCtx(r.left + 8, r.bottom, state.sel ? CTX_NOTE : CTX_STAFF);
+  openCtx(r.left + 8, r.bottom, withRepeats(state.sel ? CTX_NOTE : CTX_STAFF));
 }
 
 function setupCtx() {

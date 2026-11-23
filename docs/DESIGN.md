@@ -1340,6 +1340,12 @@ Print, and ⌘/Ctrl+P is now its PDF item.
   | Breath mark, caesura | Notes ▸ Articulations (§34) |
   | Fingering (per chord note, finger changes) | Notes ▸ Fingering… (§34) |
 
+**Changing and removing marks.** The Repeats and endings menu shows a ✓ on each mark the caret bar has;
+choosing a checked one again removes it. "Remove repeat marks from this bar" clears them all, and an
+ending goes as a whole, however many bars it covers. Right-clicking a bar that has marks adds the same
+removal, plus the play count and the ending numbers to change them.
+
+
 ## 29. Tempo changes (Phase 34)
 
 - **Model:** `score.tempo` is bar 1's tempo; `measures[b].tempo` (b ≥ 1, a whole number 20–400,
