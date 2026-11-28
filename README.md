@@ -65,6 +65,16 @@ Coda is an independent project and is not affiliated with or endorsed by MakeMus
 Coda keeps up to four layers (voices) per staff. When a file contains things Coda doesn't support yet
 (repeats, text marks…), it opens the rest and lists what it left out.
 
+### On an iPad
+
+Open <https://riceelijah.github.io/coda/> in Safari, tap Share, then **Add to Home Screen**. Coda then opens full screen like an app, works offline after the first visit, and keeps your scores.
+
+- Tap to add notes, as with a click. **Hold a finger** on a note or bar for the right-click menu.
+- An **Apple Pencil** that hovers (M2 iPads and later) shows where the note will land before you touch, and with the Selection tool it draws a selection box while a finger scrolls.
+- **Export** opens the share sheet, so you can Save to Files or AirDrop.
+- The home screen app keeps its scores separately from Safari. To move one over, save it as MusicXML in Safari and open it in the app.
+- Safari can't read a MIDI keyboard; that works in Chrome, Edge and Firefox on a computer (Edit ▸ MIDI keyboard).
+
 ## Not supported yet
 
 Articulations other than staccato/accent/tenuto/marcato/fermata, septuplets, repeats and endings, a concert-pitch view, page layout

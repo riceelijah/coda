@@ -73,6 +73,7 @@ only says what to build in what order and how to know each phase is finished.
 | 45 | Layout: system/page breaks, beam control, multi-bar rests, cue notes, go to bar (DESIGN §41) | done |
 | 46 | Input: MIDI keyboard, touch (DESIGN §42) | done |
 | 47 | One-click PDF (needs a dependency: ask first) | planned |
+| 48 | Home screen app on iPad: manifest, icons, safe areas, offline shell, long-press menu, share-sheet export, Apple Pencil hover (DESIGN §43) | done (checked in an emulated iPad, not on a real one) |
 
 ---
 

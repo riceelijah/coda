@@ -985,7 +985,8 @@ function onClick(e) {
 
 function onMove(e) {
   const g = $("ghost");
-  if (state.tool === "select") { g.style.display = "none"; return; }
+  // mouse, or an Apple Pencil hovering over the screen; a finger has no hover (DESIGN §43)
+  if (state.tool === "select" || e.pointerType === "touch") { g.style.display = "none"; return; }
   const L = locate(e);
   const chordish = state.armed.chord || state.armed.grace || e.shiftKey;
   if (!L || (L.near && !chordish) || (state.armed.rest && !chordish)) { g.style.display = "none"; return; }
@@ -1972,6 +1973,29 @@ function withRepeats(ids) {
   return [...ids, "-", ...(m.repEnd ? ["r-times"] : []), ...(m.volta ? ["r-volta"] : []), "r-clear"];
 }
 
+// Long-press on a touch screen opens the same menu. iOS never sends contextmenu for a held
+// finger, so time it here; a finger that moves or lifts first is a tap or a scroll (DESIGN §43).
+const press = { t: 0, x: 0, y: 0, fired: false };
+function setupLongPress() {
+  const systems = $("systems");
+  const cancel = () => clearTimeout(press.t);
+  systems.addEventListener("pointerdown", (e) => {
+    press.fired = false;
+    if (e.pointerType !== "touch" || !e.isPrimary) return;
+    const { clientX: x, clientY: y, target } = e;
+    Object.assign(press, { x, y });
+    clearTimeout(press.t);
+    press.t = setTimeout(() => {
+      press.fired = true;
+      onContext({ target, clientX: x, clientY: y, preventDefault() {} });
+    }, 500);
+  });
+  systems.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancel(); });
+  for (const t of ["pointerup", "pointercancel", "pointerleave"]) systems.addEventListener(t, cancel);
+  // the lift after a long-press must not also enter a note
+  $("sheet").addEventListener("click", (e) => { if (press.fired) { press.fired = false; e.stopPropagation(); e.preventDefault(); } }, true);
+}
+
 // Shift+F10 or the Menu key: open it at the caret bar.
 function ctxFromKeyboard() {
   const r = $("caret-hl").getBoundingClientRect();
@@ -1987,7 +2011,8 @@ function setupCtx() {
       items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
     } else if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); box.hidden = true; }
   };
-  $("systems").addEventListener("contextmenu", onContext);
+  $("systems").addEventListener("contextmenu", (e) => { clearTimeout(press.t); onContext(e); });
+  setupLongPress();
   addEventListener("scroll", () => (box.hidden = true), true);
   addEventListener("resize", () => (box.hidden = true));
 }
@@ -2221,12 +2246,31 @@ async function debugMusx(file) {
   } catch (e) { message("Debug decode failed: " + e.message, true); }
 }
 
-function download(blob, name) {
+// Run from the iPad home screen there's no downloads bar, so hand the file to the share sheet
+// (Save to Files, AirDrop, …). Elsewhere, or if sharing is refused, a plain download (DESIGN §43).
+async function download(blob, name) {
+  if (standalone() && navigator.canShare) {
+    const file = new File([blob], name, { type: blob.type || "application/octet-stream" });
+    if (navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }
+      catch (e) { if (e.name === "AbortError") return; } // closed the sheet: nothing to save
+    }
+  }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+// Home screen app (DESIGN §43): an offline copy of the page, and storage the browser won't clear.
+function setupHomeScreen() {
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register("./sw.js").catch(() => { /* offline copy is optional */ });
+  }
+  if (standalone()) navigator.storage?.persist?.().catch(() => {});
 }
 
 function showReport(name, report) {
@@ -2302,8 +2346,12 @@ function init() {
   };
   const systems = $("systems");
   systems.addEventListener("click", onClick);
-  systems.addEventListener("mousemove", onMove);
-  systems.addEventListener("mouseleave", () => ($("ghost").style.display = "none"));
+  systems.addEventListener("pointermove", onMove);
+  systems.addEventListener("pointerleave", () => ($("ghost").style.display = "none"));
+  // iOS scrolls for a pen drag as for a finger; with the Selection tool a pencil draws a box instead
+  $("sheet").addEventListener("touchstart", (e) => {
+    if (state.tool === "select" && [...e.touches].some((t) => t.touchType === "stylus")) e.preventDefault();
+  }, { passive: false });
   $("sheet").addEventListener("pointerdown", onDown); // the whole page, so a box can start in the margin
   $("sheet").addEventListener("click", (e) => { if (dragged) { dragged = false; e.stopPropagation(); e.preventDefault(); } }, true);
   document.addEventListener("pointermove", onDrag);
@@ -2316,6 +2364,7 @@ function init() {
   document.addEventListener("drop", (e) => { e.preventDefault(); openFile(e.dataTransfer.files[0]); });
   let rt = 0;
   window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(drawCaret, 100); });
+  setupHomeScreen();
   refresh();
   window.coda = { state, edit, M, locate, onMidi }; // debugging aid
 }

@@ -76,7 +76,7 @@ Ordered roughly by how often they come up for students, teachers and hobbyists.
 | **Cross-staff notes** (piano notes drawn on the other staff) | | M |
 | **One-click PDF** without the print dialog | Needs a PDF library: a new dependency, so ask first. | M |
 | **Seven-note tuplets** | The 480-ticks-a-quarter grid has no factor of 7; changing it changes every stored length. | M |
-| **Touch / tablet entry** | **Partly done (Phase 46):** tapped submenus open and finger drags scroll. Still no hover preview on touch screens; not tried on a real tablet. | M |
+| **Touch / tablet entry** | **Partly done (Phases 46, 48):** tapped submenus open, finger drags scroll, long-press opens the right-click menu, Apple Pencil hover previews the note. Not tried on a real tablet. | M |
 | **Accessibility**: screen-reader navigation of the score | MuseScore is investing here for blind musicians. Coda's model makes a text description of the selected note cheap to produce. | M |
 
 ## 5. Not planned for now

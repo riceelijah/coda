@@ -1653,3 +1653,36 @@ a tapped submenu heading takes focus, so it opens where the browser doesn't focu
 opens the right-click menu only where the browser sends `contextmenu` (not iOS), and every item there
 is also in a menu; pitch is set by the tap position, then nudged with Notes ▸ Up/Down a step. Checked
 with synthetic pointer events, not on a touch device.
+
+## 43. Home screen app on iPad (Phase 48)
+
+Safari's Add to Home Screen opens Coda full screen, with its own icon. `index.html` links
+`manifest.webmanifest` (standalone, start and scope `./`) and an `apple-touch-icon` (180 px PNG on
+solid blue, since iOS fills transparency with black); `icons/` also has 192 and 512 px PNGs. The
+viewport has `viewport-fit=cover`, and the top bar, palette and status bar pad by the safe-area insets
+so nothing sits under the home indicator. Controls have `touch-action: manipulation` (no double-tap
+zoom) and the chrome has no long-press callout. The body is `100dvh`, with overscroll off.
+
+**Offline.** `sw.js` is network first for same-origin GET requests: online, every launch gets the
+current files and refreshes the cache; offline, it serves the cached copy (navigations fall back to
+`index.html`). It precaches the page, vendor scripts and `src/` modules; a file missing from that list
+is still cached the first time it loads. Instrument sounds are cached by `play.js` and left alone.
+Standalone launches call `navigator.storage.persist()`.
+
+**Touch.** A finger held 500 ms on the staves without moving 10 px opens the right-click menu
+(iOS never sends `contextmenu`); the lift after it is swallowed so it doesn't enter a note. Where a
+browser does send `contextmenu` the timer is cancelled so the menu opens once.
+
+**Apple Pencil.** The ghost note follows `pointermove` for a mouse or a pen, so a hovering Pencil
+previews the pitch; a finger hides it. With the Selection tool, a `touchstart` whose touch is
+`touchType: "stylus"` is cancelled so a Pencil drag draws a box instead of scrolling.
+Ceilings: Pencil Pro squeeze, barrel roll and double-tap aren't exposed to web pages; pressure and
+tilt are, but nothing in step entry would use them.
+
+**Export.** Run from the home screen there is no downloads bar, so `download()` hands the file to
+`navigator.share({ files })` (Save to Files, AirDrop). If the share is refused (e.g. the user gesture
+expired during a long render) it falls back to the normal download; closing the sheet saves nothing.
+
+Ceilings: the home screen app has storage separate from Safari's, so scores don't carry over except as
+files. Safari has no Web MIDI (§42). Checked in Chromium emulating an iPad with synthetic touch and
+pen events, not on a real iPad.
