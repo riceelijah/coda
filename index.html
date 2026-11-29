@@ -2,10 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Coda</title>
 <meta name="description" content="Coda — a free, open-source music notation editor in your browser.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<!-- home screen app (DESIGN §43) -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Coda">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f8f7f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#26292e" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
 <style>
   :root {
     --desk: #e9e7e2; --chrome: #f8f7f4; --chrome-text: #1f2328; --muted: #5d6470;
@@ -22,12 +32,18 @@
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
+  html { -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
+  body { height: 100dvh; overscroll-behavior: none; }
   body {
     display: grid; grid-template: "top top" auto "pal desk" 1fr "status status" auto / 96px 1fr;
     font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
     background: var(--desk); color: var(--chrome-text);
   }
   button, input, select { font: inherit; color: inherit; }
+  /* touch: no double-tap zoom or grey flash on controls, no callout on long-press */
+  button, select, label, .pal, .tb, .mb { touch-action: manipulation; }
+  body { -webkit-tap-highlight-color: transparent; }
+  #topbar, #palette, #status, #sheet, .mlist, #flyout { -webkit-touch-callout: none; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   #topbar {
@@ -179,6 +195,11 @@
   #lib-list .meta, dialog .note { font-size: 12px; opacity: .75; }
   #us-list { list-style: none; margin: 0 0 12px; padding: 0; max-height: 30vh; overflow: auto; }
   #us-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+
+  /* safe areas: home indicator and rounded corners when run from the home screen */
+  #topbar { padding-top: max(6px, env(safe-area-inset-top)); padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
+  #palette { padding-left: max(4px, env(safe-area-inset-left)); }
+  #status { padding-bottom: max(5px, env(safe-area-inset-bottom)); padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
 
   @media (max-width: 800px) {
     body { grid-template: "top" auto "pal" auto "desk" 1fr "status" auto / 1fr; }
