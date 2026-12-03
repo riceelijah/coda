@@ -1722,3 +1722,50 @@ articulations. Up to 10 minutes. Microphone timing doesn't correct for input lat
 under a 16th at normal tempos). The result is a new score, not inserted at the caret; copy and paste
 moves it. Checked with synthesized tones and Chromium's fake microphone, not a real voice or
 instrument.
+
+## 45. SFZ instruments and stems (Phase 50)
+
+**Import.** Parts and instruments ▸ Your sounds… ▸ *Import folder…* (a directory picker) or *Import
+zip or files…* (a `.zip`, or an `.sfz` picked together with its samples). Every `.sfz` file found
+becomes an instrument; one import is a *pack*, and its samples are stored once even when several
+`.sfz` files share them. Only samples a region uses are kept. Up to 512 MB per import. Nothing is
+decoded at import: WAV, FLAC and Ogg decode on first use (Safari's Ogg support varies).
+
+**Parser** (`src/sfz.js`, pure). Headers `<control>`, `<global>`, `<master>`, `<group>`, `<region>`;
+a region inherits global, then master, then group opcodes, and its own win. A new `<group>` starts
+empty; `<master>` clears the group, `<global>` clears both. `//` and `/* */` comments, `#define $X`,
+and `#include "file"` (resolved inside the same import). `<control>`: `default_path`, `note_offset`,
+`octave_offset`. Region opcodes read: `sample` (may contain spaces; `\` or `/`, matched without
+case), `key`, `lokey`/`hikey`, `pitch_keycenter` (a number, a note name with c4 = 60, or `sample`
+for the file's own root), `lovel`/`hivel`, `loop_mode`, `loop_start`/`loop_end` (and the `loopmode`
+/ `loopstart` / `loopend` aliases), `ampeg_release`, `transpose`, `tune`, `volume`, `pitch_keytrack`,
+`offset`. Every other opcode and header is counted and named in the import message, as are
+release-trigger regions and generated sounds (`*sine`), which are skipped, and samples not found.
+
+**Sample headers.** WAV `fmt ` and `smpl` (root note, first loop), FLAC STREAMINFO, Ogg Vorbis and
+Opus give the file's own rate, so loop points in frames stay right after the browser resamples.
+With no `loop_mode`, a sample with its own loop loops; `loop_continuous` and `loop_sustain` both
+loop until release; `one_shot` plays to the end.
+
+**Choosing a region.** The first region whose key and velocity ranges hold the note; if only the key
+fits, the nearest velocity layer. Pitch: `(note − key centre) × keytrack/100 + transpose + tune`.
+Velocity also scales the level, as for FluidR3 (80 is mf), so layers change the timbre and the level.
+Only the samples a score's notes need are fetched from the cache and decoded.
+
+**Drum kits.** A region is unpitched when `pitch_keytrack=0`, or it covers one key with no key centre
+given. Unpitched regions map by key to General MIDI drum numbers (35 kick, 38 snare, 42 closed hat
+…), so a GM-laid-out kit plays a drum part note for note, each hit as recorded. A drum part's menu
+offers the built-in kit and SFZ instruments with at least one GM drum.
+
+**Storage and model.** Cache API `coda-sfz-v1`: `coda-sfz/<pack>/index.json` (the parsed
+instruments, sample paths, rates, loops, roots) and `coda-sfz/<pack>/s<n>` (each sample's bytes).
+A part's `staff.sound` is `sfz:<pack>:<n>`; `program` stays the fallback and is what MusicXML saves.
+Notes the instrument has no region for, or a pack no longer in this browser, play the part's GM
+instrument (drums: the GM kit) with the usual status line. Deleting removes the whole pack.
+
+**Export stems.** File ▸ Export ▸ Export stems renders each track that is on by itself through
+`renderStems` and zips (fflate, stored, no compression) one 16-bit stereo WAV per part, named
+`<part>.wav` (unsafe characters replaced; repeats numbered "Name (2).wav"). Timing comes from the
+whole score (fermatas and tempo in other parts included), so every stem is the same length (the
+piece plus 2.5 s of ring-out) and the first bar starts at sample 0, ready to line up in a DAW.
+Count-in and click are not included. Each stem passes through the same compressor as the mix.

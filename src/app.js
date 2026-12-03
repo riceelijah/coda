@@ -1,7 +1,8 @@
 // Coda — UI wiring. See docs/DESIGN.md §4 and §6.
 import * as M from "./model.js";
 import { render, SHEET_W, LYRIC_LINE } from "./render.js";
-import { play, stop, isPlaying, audition, prefetch, noteName, forgetUserSound, renderAudio, wavBytes, recordType, recordCompressed } from "./play.js";
+import { play, stop, isPlaying, audition, prefetch, noteName, forgetUserSound, forgetSfz, renderAudio, wavBytes, recordType, recordCompressed } from "./play.js";
+import { collectSfz, sfzNote } from "./sfz.js";
 import * as usnd from "./usersounds.js";
 import { GM, FAMILIES } from "./gm.js";
 import { demoScore } from "./demo.js";
@@ -1337,9 +1338,12 @@ const soundValue = (st) => (st.sound ? "u:" + st.sound : String(st.program ?? 0)
 
 // Your sounds as an extra group in each part's menu; `picks` keeps choices made before a refresh.
 async function fillOwnSounds(picks = null) {
-  const own = await usnd.listSounds();
+  const [one, sfz] = await Promise.all([usnd.listSounds(), usnd.listSfz()]);
+  const sfzOpts = sfz.map((u) => ({ id: u.id, name: `${u.name} (SFZ${u.drums ? ", drum kit" : ""})`, drums: u.drums }));
   for (const sel of $("inst-rows").querySelectorAll("select.snd:not(:disabled)")) {
-    const keep = picks?.get(sel) ?? sel.value;
+    const keep = picks?.get(sel) ?? sel.value, perc = sel.classList.contains("perc");
+    // a drum part: SFZ kits only (DESIGN §45); other parts: every sound
+    const own = perc ? sfzOpts.filter((u) => u.drums) : [...one, ...sfzOpts];
     sel.querySelector("optgroup.own")?.remove();
     const g = document.createElement("optgroup");
     g.className = "own"; g.label = "Your sounds";
@@ -1394,7 +1398,7 @@ function partRow({ from, kind, name, value, tr = "0,0" }) {
   sel.addEventListener("focus", () => { sel.dataset.was = sel.value; });
   sel.dataset.want = value;
   if (kind === "percussion") { // the built-in kit (DESIGN §27): no instrument or transposition to choose
-    sel.replaceChildren(new Option("Drum kit (built in)", "0")); sel.disabled = true; trs.disabled = true;
+    sel.replaceChildren(new Option("Drum kit (built in)", "0")); sel.classList.add("perc"); trs.disabled = true; // or an SFZ kit
   }
   const btn = (text, label, fn) => {
     const b = document.createElement("button");
@@ -1459,7 +1463,11 @@ function closeInstruments() {
     // sounds, by position in the new order
     let s = 0;
     for (const r of rows) {
-      if (r.kind === "percussion") { s++; continue; }
+      if (r.kind === "percussion") { // the built-in kit or an SFZ kit
+        const e2 = M.setStaffSound(score, s, r.value.startsWith("u:") ? r.value.slice(2) : null);
+        if (e2) return e2;
+        s++; continue;
+      }
       const err = r.value.startsWith("u:") ? M.setStaffSound(score, s, r.value.slice(2))
         : M.setStaffSound(score, s, null) || M.setStaffProgram(score, s, +r.value);
       if (err) return err;
@@ -1496,7 +1504,54 @@ async function listOwnSounds() {
     li.append(name, del);
     return li;
   }));
-  if (!own.length) { const li = document.createElement("li"); li.textContent = "No sounds yet."; list.appendChild(li); }
+  const packs = new Map();
+  for (const u of await usnd.listSfz()) { if (!packs.has(u.pack)) packs.set(u.pack, []); packs.get(u.pack).push(u); }
+  for (const insts of packs.values()) {
+    const li = document.createElement("li"), name = document.createElement("span"), del = document.createElement("button");
+    name.textContent = insts.map((u) => `${u.name} (SFZ, ${u.regions} region${u.regions === 1 ? "" : "s"}${u.drums ? `, ${u.drums} GM drums` : ""})`).join(" · ");
+    del.type = "button"; del.className = "btn"; del.textContent = "Delete";
+    del.onclick = async () => {
+      const what = insts.length > 1 ? `${insts.length} SFZ instruments from "${insts[0].packName}"` : `"${insts[0].name}"`;
+      if (!confirm(`Delete ${what} from this browser? Parts using ${insts.length > 1 ? "them" : "it"} will play their instrument instead.`)) return;
+      await usnd.removeSfz(insts[0].pack);
+      insts.forEach((u) => forgetSfz(u.id));
+      listOwnSounds();
+    };
+    li.append(name, del);
+    list.appendChild(li);
+  }
+  if (!list.children.length) { const li = document.createElement("li"); li.textContent = "No sounds yet."; list.appendChild(li); }
+}
+
+// SFZ instruments from a folder, a zip, or loose files (DESIGN §45).
+async function importSfz(input) {
+  const say = (t) => { $("sfz-msg").textContent = t; };
+  const picked = [...input.files];
+  input.value = "";
+  if (!picked.length) return;
+  const size = picked.reduce((a, f) => a + f.size, 0);
+  if (size > usnd.SFZ_MAX_BYTES) { say(`That's too big (the limit is ${usnd.SFZ_MAX_BYTES / 1048576} MB).`); return; }
+  say("Reading…");
+  const files = [];
+  try {
+    for (const f of picked) {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      if (/\.zip$/i.test(f.name)) {
+        const un = fflate.unzipSync(bytes, { filter: (z) => !z.name.endsWith("/") && !z.name.startsWith("__MACOSX/") });
+        for (const [path, b] of Object.entries(un)) files.push({ path, bytes: b });
+      } else files.push({ path: f.webkitRelativePath || f.name, bytes });
+    }
+  } catch { say("Couldn't read that zip."); return; }
+  const first = picked[0], sfzFile = files.find((f) => /\.sfz$/i.test(f.path));
+  const name = (first.webkitRelativePath ? first.webkitRelativePath.split("/")[0] : /\.zip$/i.test(first.name) ? first.name : sfzFile?.path.split("/").pop() || "SFZ").replace(/\.(zip|sfz)$/i, "");
+  let added;
+  try { added = await usnd.addSfz(collectSfz(files), name); }
+  catch (e) { say(/sfz|samples/i.test(e.message) ? `Not added: ${e.message.toLowerCase()}.` : "Couldn't store it (browser storage may be full or blocked)."); return; }
+  say(added.instruments.map((i) => {
+    const note = sfzNote(i.report);
+    return `Added "${i.name}" (${i.report.regions} region${i.report.regions === 1 ? "" : "s"}${i.report.drums ? `, ${i.report.drums} GM drums` : ""}).${note ? " " + note[0].toUpperCase() + note.slice(1) + "." : ""}`;
+  }).join(" ") + " Pick it for a part in the Instruments list.");
+  listOwnSounds();
 }
 
 function openOwnSounds() {
@@ -1505,6 +1560,7 @@ function openOwnSounds() {
   const msg = $("us-msg");
   msg.dataset.text ||= msg.textContent;
   msg.textContent = msg.dataset.text;
+  $("sfz-msg").textContent = "";
   listOwnSounds();
   $("usounds").showModal();
 }
@@ -1793,7 +1849,7 @@ const CMD = {
   "x-pdf": { run: () => { if (leftOut()) message("Print and PDF show every part; tracks that are off only leave playback and exports."); window.print(); } },
   "b-print": { run: () => window.print() },
   "m-tracks": { run: () => openTracks() },
-  ...Object.fromEntries(["x-musicxml", "x-mxl", "x-mscz", "x-midi", "x-wav", "x-mp3", "x-audio"].map((id) => [id, { run: () => exportAs(id), on: () => !exporting && (id !== "x-audio" || !!recordType()) }])),
+  ...Object.fromEntries(["x-musicxml", "x-mxl", "x-mscz", "x-midi", "x-wav", "x-stems", "x-mp3", "x-audio"].map((id) => [id, { run: () => exportAs(id), on: () => !exporting && (id !== "x-audio" || !!recordType()) }])),
   "b-undo": { run: () => undo(), on: () => state.undo.length > 0 },
   "b-redo": { run: () => redo(), on: () => state.redo.length > 0 },
   "m-cut": { run: () => copySel(true), on: hasSel },
@@ -2181,6 +2237,12 @@ const EXPORTS = {
   "x-midi": { ext: "mid", mime: "audio/midi", make: async () => (await import("./io/midi.js")).exportMIDI(exportScore()),
     note: "MIDI keeps notes, tempo, key, time and instruments; note spellings, marks and layers are not kept." },
   "x-wav": { ext: "wav", mime: "audio/wav", audio: true, make: async () => wavBytes((await audioBuffer()).buffer) },
+  "x-stems": { ext: "zip", suffix: " stems", mime: "application/zip", audio: true, make: async () => {
+    const { stemsZip } = await import("./stems.js");
+    const r = await stemsZip(state.score, (t) => message(t || "Rendering audio…", false, true));
+    audioNote = [`${r.names.length} stem${r.names.length > 1 ? "s" : ""}: ${r.names.join(", ")}.`, r.status].filter(Boolean).join(" ");
+    return r.zip;
+  } },
   "x-mp3": { ext: "mp3", mime: "audio/mpeg", audio: true, make: async () => (await import("./mp3.js"))
     .mp3Blob((await audioBuffer()).buffer, (f) => message(`Encoding MP3… ${Math.round(f * 100)}%`, false, true)) },
   "x-audio": { audio: true, make: async () => {
@@ -2203,7 +2265,7 @@ async function exportAs(id) {
   try {
     const data = await x.make();
     const ext = x.ext || { "audio/ogg": "ogg", "audio/webm": "webm", "audio/mp4": "m4a" }[data.type] || "audio";
-    const name = `${fileBase()}.${ext}`;
+    const name = `${fileBase()}${x.suffix || ""}.${ext}`;
     download(data instanceof Blob ? data : new Blob([data], { type: x.mime }), name);
     message([`Exported ${name}.`, leftOut(), x.note, audioNote].filter(Boolean).join(" "));
   } catch (e) {
@@ -2421,6 +2483,10 @@ function init() {
   $("inst-own").onclick = () => openOwnSounds();
   $("inst-add").onclick = () => addPartRow();
   $("us-add").onclick = () => addOwnSound();
+  $("sfz-dir").onchange = (e) => importSfz(e.target);
+  $("sfz-zip").onchange = (e) => importSfz(e.target);
+  $("sfz-dir-b").onclick = () => $("sfz-dir").click();
+  $("sfz-zip-b").onclick = () => $("sfz-zip").click();
   $("usounds").addEventListener("close", () => fillOwnSounds());
   fillSounds($("f-sound"), 0);
   $("f-preset").onchange = (e) => { $("f-sound").value = e.target.value === "drums" ? "drums" : e.target.value === "satb" ? 52 : 0; };

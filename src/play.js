@@ -3,7 +3,8 @@
 import { attrsAt, barCapacity, barLen, eventTicks, midi as midiOf, keyAt, keyAlter, diatonic, fromDiatonic, PPQ, allLayers, partGroups, DYN_VEL, ACCENT_VEL, isPerc, playOrder, tempoSteps, staffLines, ottAt, tupletRuns } from "./model.js";
 import { drumHit } from "./drumsynth.js";
 import { GM } from "./gm.js";
-import { getSound } from "./usersounds.js";
+import { getSound, getSfz, getSfzSample, isSfz } from "./usersounds.js";
+import { pickRegion, rateFor } from "./sfz.js";
 
 let ctx = null;
 let current = null;
@@ -83,7 +84,7 @@ export function schedule(score, from = 0) {
         if (ev.cue) { open.clear(); slide = null; at += len; continue; } // cue notes are silent (DESIGN §41)
         if (ev.marks?.includes("fermata")) fermatas.set(at, Math.min(fermatas.get(at) ?? Infinity, len));
         // a drum staff plays its drum numbers on the kit, program -1 (DESIGN §27)
-        const perc = isPerc(st), nextOpen = new Map(), tr = st.transpose?.[0] || 0, base = { vel: velAt(si, at), program: perc ? -1 : st.program ?? 0, staff: si, ...(st.sound && !perc ? { sound: st.sound } : {}) };
+        const perc = isPerc(st), nextOpen = new Map(), tr = st.transpose?.[0] || 0, base = { vel: velAt(si, at), program: perc ? -1 : st.program ?? 0, staff: si, ...(st.sound && (!perc || isSfz(st.sound)) ? { sound: st.sound } : {}) }; // a drum part can play an SFZ kit (DESIGN §45)
         const lin0 = lin[bar] - tick, oct = perc ? 0 : ottAt(lines[si], at + lin0);
         const midi = (p) => (perc ? p.drum - tr : midiOf(p) + 12 * oct);
         // grace notes (DESIGN §26) take a 32nd each, at most half the note, from the start of the beat
@@ -430,10 +431,75 @@ function userFor(sound, m) {
   return u && m >= u.low && m <= u.high ? u : null;
 }
 
+// ---------- SFZ instruments (DESIGN §45) ----------
+
+const sfzDefs = new Map(); // id -> {regions, samples} or null when missing
+const sfzBufs = new Map(); // "id#k" -> {buf, rate, loop, root} or null when undecodable
+const sfzLoading = new Map();
+function once(key, fn) {
+  if (!sfzLoading.has(key)) sfzLoading.set(key, fn().finally(() => sfzLoading.delete(key)));
+  return sfzLoading.get(key);
+}
+function loadSfz(id) {
+  if (sfzDefs.has(id)) return Promise.resolve();
+  return once(id, () => getSfz(id).then((d) => sfzDefs.set(id, d)).catch(() => sfzDefs.set(id, null)));
+}
+function loadSfzSample(id, k) {
+  const key = id + "#" + k;
+  if (sfzBufs.has(key)) return Promise.resolve();
+  return once(key, async () => {
+    try {
+      const bytes = await getSfzSample(id, k), meta = sfzDefs.get(id)?.samples[k] || {};
+      sfzBufs.set(key, bytes && { buf: await audio().decodeAudioData(bytes), rate: meta.rate, loop: meta.loop, root: meta.root });
+    } catch { sfzBufs.set(key, null); }
+  });
+}
+// Forget an SFZ instrument after it is deleted.
+export function forgetSfz(id) {
+  sfzDefs.delete(id);
+  for (const k of [...sfzBufs.keys()]) if (k.startsWith(id + "#")) sfzBufs.delete(k);
+}
+// The region (and its decoded sample) an SFZ instrument plays for this note, when loaded; else null.
+function sfzFor(sound, m, vel, perc) {
+  if (!isSfz(sound)) return null;
+  const d = sfzDefs.get(sound), r = d && pickRegion(d.regions, m, vel, perc), s = r && sfzBufs.get(sound + "#" + r.sample);
+  return s ? { r, s } : null;
+}
+// The sample a note needs loaded, as [id, k], or null.
+function sfzNeeds(sound, m, vel, perc) {
+  const r = isSfz(sound) && sfzDefs.get(sound) && pickRegion(sfzDefs.get(sound).regions, m, vel, perc);
+  return r ? [sound, r.sample] : null;
+}
+
+// One SFZ region's note into `dest`: repitched from its key centre, looped as the region says,
+// released over its ampeg_release.
+function sfzVoice(c, dest, { r, s }, m, start, len, level, fx, perc) {
+  const src = c.createBufferSource(), buf = s.buf, sr = s.rate || buf.sampleRate; // loop points count the file's own frames
+  src.buffer = buf;
+  src.playbackRate.value = rateFor(r, m, s.root ?? 60, perc);
+  bend(src.playbackRate, src.playbackRate.value, start, fx);
+  const loop = r.loopStart != null && r.loopEnd != null ? [r.loopStart, r.loopEnd] : s.loop;
+  const mode = r.loopMode ?? (s.loop ? "loop_continuous" : "no_loop");
+  if ((mode === "loop_continuous" || mode === "loop_sustain") && loop && loop[1] > loop[0]) {
+    src.loop = true; src.loopStart = loop[0] / sr; src.loopEnd = Math.min(buf.duration, (loop[1] + 1) / sr);
+  }
+  const from = Math.min(buf.duration, r.offset / sr);
+  if (mode === "one_shot" || perc) len = (buf.duration - from) / src.playbackRate.value; // plays through, whatever the note's length
+  const rel = Math.max(0.01, r.release), g = c.createGain(), amp = 0.4 * level * 10 ** (r.volume / 20);
+  g.gain.setValueAtTime(amp, start);
+  if (fx?.fade != null) { g.gain.setValueAtTime(amp, start + fx.fade); g.gain.linearRampToValueAtTime(0, start + len); }
+  else { g.gain.setValueAtTime(amp, start + len); g.gain.linearRampToValueAtTime(0, start + len + rel); }
+  src.connect(g).connect(dest);
+  src.start(start, from);
+  src.stop(start + len + rel + 0.02);
+}
+
 // A note with whatever is available now: your sound, the sample if loaded, else the triangle voice.
 // vel: MIDI velocity, 80 (mf) plays at the usual level.
 // fx: pitch bends from bendOf (DESIGN §31), or null.
 function note(c, dest, m, program, start, len, sound, vel = 80, fx = null) {
+  const z = sfzFor(sound, m, vel, program < 0);
+  if (z) { sfzVoice(c, dest, z, m, start, len, vel / 80, fx, program < 0); return; }
   if (program < 0) { // the sampled kit, or the built-in synth when it isn't loaded (offline)
     const b = buffers.get(keyOf(-1, m));
     // ponytail: the kit's only retuned hit is 35, drum 36's recording a semitone down (all 47 checked;
@@ -476,9 +542,10 @@ export function audition(midis, program = 0, sound) {
     setTimeout(() => out.disconnect(), 2000);
     for (const m of midis) {
       note(ctx, out, m, program, t, 0.35, sound);
-      if (!userFor(sound, m)) load(keyOf(program, m)).catch(() => {});
+      if (!userFor(sound, m) && !sfzFor(sound, m, 80, program < 0)) load(keyOf(program, m)).catch(() => {});
     }
-    if (sound) loadUser(sound);
+    if (isSfz(sound)) loadSfz(sound).then(() => { for (const m of midis) { const k = sfzNeeds(sound, m, 80, program < 0); if (k) loadSfzSample(...k); } });
+    else if (sound) loadUser(sound);
   } catch { /* audio unavailable: editing still works */ }
 }
 
@@ -487,11 +554,17 @@ export function audition(midis, program = 0, sound) {
 async function prepare(all, waitMs, onStatus = () => {}) {
   const notes = all.filter((n) => !n.root); // a slide's target sounds on its first note's voice (DESIGN §31)
   const ids = [...new Set(notes.filter((n) => n.sound).map((n) => n.sound))];
-  if (ids.length) await Promise.all(ids.map(loadUser));
+  if (ids.length) await Promise.all(ids.map((id) => (isSfz(id) ? loadSfz(id) : loadUser(id))));
+  // SFZ instruments: only the samples these notes use, by note and velocity
+  const want = new Map();
+  for (const n of notes) { const k = sfzNeeds(n.sound, n.midi, n.vel, n.program < 0); if (k) want.set(k.join("#"), k); }
+  if (want.size) { onStatus("Loading sounds…"); await Promise.all([...want.values()].map((k) => loadSfzSample(...k))); }
+  const own = (n) => userFor(n.sound, n.midi) || sfzFor(n.sound, n.midi, n.vel, n.program < 0);
   // notes your sound can't play (missing, or outside its range) use the part's instrument instead
-  const fell = notes.filter((n) => n.sound && !userFor(n.sound, n.midi)).length;
-  const keys = [...new Set(notes.filter((n) => !userFor(n.sound, n.midi)).map((n) => keyOf(n.program, n.midi)))].filter((k) => !buffers.has(k));
+  const fell = notes.filter((n) => n.sound && !own(n)).length;
+  const keys = [...new Set(notes.filter((n) => !own(n)).map((n) => keyOf(n.program, n.midi)))].filter((k) => !buffers.has(k));
   const msgs = fell ? [`${fell} note${fell > 1 ? "s" : ""} outside your sound's range (or a missing sound) play the part's instrument.`] : [];
+  if (!keys.length && want.size && !msgs.length) onStatus("");
   if (keys.length) {
     onStatus("Loading sounds…");
     const all = Promise.allSettled(keys.map(load));
@@ -543,10 +616,29 @@ export async function renderAudio(score, onStatus = () => {}, rate = 44100, wait
   const { notes, total, timeOf } = schedule(score);
   audio(); // decoding uses the live context
   const status = await prepare(notes, waitMs, onStatus);
-  const c = new OfflineAudioContext(2, Math.ceil((timeOf(total) + 2.5) * rate), rate);
-  scheduleNotes(c, output(c), notes, 0.05, timeOf);
   onStatus("Rendering audio…");
-  return { buffer: await c.startRendering(), status };
+  return { buffer: await renderNotes(notes, timeOf, total, rate, 0.05), status };
+}
+async function renderNotes(notes, timeOf, total, rate, lead) {
+  const c = new OfflineAudioContext(2, Math.ceil((timeOf(total) + 2.5) * rate), rate);
+  scheduleNotes(c, output(c), notes, lead, timeOf);
+  return c.startRendering();
+}
+
+// Stems (DESIGN §45): each part of `parts` ([{name, staves}], e.g. the tracks that are on) rendered
+// alone with the whole score's timing, so every stem is the same length and starts with the
+// score's first bar at 0 s. {stems: [{name, buffer}], status}.
+export async function renderStems(score, parts, onStatus = () => {}, rate = 44100, waitMs = Infinity) {
+  const { notes, total, timeOf } = schedule(score);
+  audio();
+  const mine = parts.map((p) => notes.filter((n) => p.staves.includes(n.staff)));
+  const status = await prepare(mine.flat(), waitMs, onStatus);
+  const stems = [];
+  for (const [k, p] of parts.entries()) {
+    onStatus(`Rendering ${p.name} (${k + 1} of ${parts.length})…`);
+    stems.push({ name: p.name, buffer: await renderNotes(mine[k], timeOf, total, rate, 0) });
+  }
+  return { stems, status };
 }
 
 // 16-bit PCM WAV bytes of an AudioBuffer.
