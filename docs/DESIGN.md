@@ -1723,49 +1723,102 @@ under a 16th at normal tempos). The result is a new score, not inserted at the c
 moves it. Checked with synthesized tones and Chromium's fake microphone, not a real voice or
 instrument.
 
-## 45. SFZ instruments and stems (Phase 50)
+## 45. SFZ and SF2 instruments, stems (Phase 50)
 
 **Import.** Parts and instruments ▸ Your sounds… ▸ *Import folder…* (a directory picker) or *Import
-zip or files…* (a `.zip`, or an `.sfz` picked together with its samples). Every `.sfz` file found
-becomes an instrument; one import is a *pack*, and its samples are stored once even when several
-`.sfz` files share them. Only samples a region uses are kept, and they are read and stored one at a time, so a folder up to 4 GB imports without holding the library in memory. A zip has to be read whole, so it is capped at 2 GB (the message suggests unzipping a bigger one). The browser's storage quota is the real ceiling; running out is reported as that. Nothing is
-decoded at import: WAV, FLAC and Ogg decode on first use (Safari's Ogg support varies).
+zip, SF2 or files…* (a `.zip`, a `.sf2`, or an `.sfz` picked together with its samples). One import
+is a *library* (stored as a pack). In an SFZ library every `.sfz` file that no other `.sfz` file
+`#include`s is a *program*, named by its path below the folder the programs share
+("02-basic", "default/02-basic"); included files are pieces of programs, and so is an unincluded
+`.sfz` in a folder of pieces (an alternative map), or one with only `#define`s and settings. An SF2
+library's presets are its programs ("027 Clean Guitar"; "128:000 Standard" outside bank 0;
+programs counted from 0 as in the file). Samples are stored once however many programs share them,
+only if a region uses them, read and stored one at a time, so a folder up to 4 GB imports without
+holding the library in memory. A zip or SF2 has to be read whole, so it is capped at 2 GB. The
+browser's storage quota is the real ceiling; running out is reported as that. Nothing is decoded at
+import: WAV, FLAC and Ogg decode on first use (Safari's Ogg support varies).
 
-**Parser** (`src/sfz.js`, pure). Headers `<control>`, `<global>`, `<master>`, `<group>`, `<region>`;
-a region inherits global, then master, then group opcodes, and its own win. A new `<group>` starts
-empty; `<master>` clears the group, `<global>` clears both. `//` and `/* */` comments, `#define $X`,
-and `#include "file"` (resolved inside the same import). `<control>`: `default_path`, `note_offset`,
-`octave_offset`. Region opcodes read: `sample` (may contain spaces; `\` or `/`, matched without
-case), `key`, `lokey`/`hikey`, `pitch_keycenter` (a number, a note name with c4 = 60, or `sample`
-for the file's own root), `lovel`/`hivel`, `loop_mode`, `loop_start`/`loop_end` (and the `loopmode`
-/ `loopstart` / `loopend` aliases), `ampeg_release`, `transpose`, `tune`, `volume`, `pitch_keytrack`,
-`offset`. Every other opcode and header is counted and named in the import message, as are
-release-trigger regions and generated sounds (`*sine`), which are skipped, and samples not found.
+**SFZ parser** (`src/sfz.js`, pure). Headers `<control>`, `<global>`, `<master>`, `<group>`,
+`<region>`; a region inherits global, then master, then group opcodes, and its own win. A new
+`<group>` starts empty; `<master>` clears the group, `<global>` clears both. `//` and `/* */`
+comments; `#define $X` (holding from where it is, into and out of included files) and `#include
+"file"`, both resolved from the program's own folder. `<control>`: `default_path`, `note_offset`,
+`octave_offset`, `set_ccN`. Region opcodes read: `sample` (may contain spaces; `\` or `/`, matched
+without case), `key`, `lokey`/`hikey`, `pitch_keycenter` (a number, a note name with c4 = 60, or
+`sample` for the file's own root), `lovel`/`hivel`, `amp_velcurve_N`, `amp_veltrack`, `tune`,
+`transpose`, `volume`, `amplitude`, `pan`, `pitch_keytrack`, `offset`, `ampeg_delay` / `_attack` /
+`_hold` / `_decay` / `_sustain` / `_release`, `loop_mode`, `loop_start`/`loop_end` (and the
+`loopmode` / `loopstart` / `loopend` aliases), `seq_length`/`seq_position`, `lorand`/`hirand`,
+`trigger` (`attack`, `first`, `legato` play on note on; `release`, `release_key` on note off),
+`rt_decay`, `group`/`off_by`, and `locc`/`hicc` and `amplitude_ccN` (below). Every other opcode is
+counted by shape (`tune_ccN ×84`) and named in the import message, as are sections not read
+(`<curve>`, `<effect>`), generated sounds (`*sine`), regions switched off and samples not found.
+
+**Controllers.** Coda doesn't send MIDI controllers, so each program plays at its own defaults:
+`set_ccN` in `<control>`, else 0. A region whose `loccN`/`hiccN` range doesn't hold that value is
+switched off at import (counted): this is how a library's mono mode, unison voices, keyswitch layers
+and alternative hi-hat positions stay silent. `amplitude_ccN` / `amplitude_onccN` scale the level by
+the controller's default (so a mic-mix controller set to 100 plays at 100/127). Other controller
+modulation (tune, pan, envelope times) and curves are counted and left at their unmodulated values,
+which for centre-detented controls is what the library intends.
+
+**SF2 parser** (`src/sf2.js`, pure). RIFF `sfbk`: `INFO`/`INAM`, `sdta`/`smpl` (16-bit; a 24-bit
+`sm24` chunk is noted and ignored), and `pdta` `phdr`, `pbag`, `pgen`, `inst`, `ibag`, `igen`, `shdr`.
+Each preset zone × instrument zone becomes a region: key and velocity ranges intersect; the
+instrument's generators set values and the preset's add to them (global zones as defaults). Read:
+`keyRange`, `velRange`, `overridingRootKey` (else the sample's original pitch), `coarseTune`,
+`fineTune` + the sample's pitch correction, `scaleTuning`, `initialAttenuation` (×0.4, as FluidSynth
+plays it, which most SoundFonts are voiced for), `pan`, `delay`/`attack`/`hold`/`decay`/`sustain`/
+`releaseVolEnv` (timecents, sustain in cB), `sampleModes` (loop, loop with release), the start, end
+and loop address offsets, and `exclusiveClass` (a voice stops others of its class). Modulators,
+filters, LFOs, the modulation envelope and effects sends are counted. ROM samples are skipped. Each
+sample used is stored as a mono 16-bit WAV at its own rate, so SF2 programs play through the same
+path as SFZ. Bank 128 presets are drum kits.
 
 **Sample headers.** WAV `fmt ` and `smpl` (root note, first loop), FLAC STREAMINFO, Ogg Vorbis and
 Opus give the file's own rate, so loop points in frames stay right after the browser resamples.
 With no `loop_mode`, a sample with its own loop loops; `loop_continuous` and `loop_sustain` both
 loop until release; `one_shot` plays to the end.
 
-**Choosing a region.** The first region whose key and velocity ranges hold the note; if only the key
-fits, the nearest velocity layer. Pitch: `(note − key centre) × keytrack/100 + transpose + tune`.
-Velocity also scales the level, as for FluidR3 (80 is mf), so layers change the timbre and the level.
-Only the samples a score's notes need are fetched from the cache and decoded.
+**Choosing regions.** Every region whose key and velocity ranges hold the note plays (a library's
+mic positions, layers); if only the key fits, the nearest velocity layer. Round robins: each note
+gets its count on its key and program in time order, and a region with `seq_length` L plays when
+count mod L + 1 = `seq_position`; `lorand`/`hirand` use a number made from the note's time and
+pitch, so a render comes out the same every time. Pitch: `(note − key centre) × keytrack/100 +
+transpose + tune`. Level: the velocity curve (`amp_velcurve_N` points, else (vel/127)² scaled by
+`amp_veltrack`) × `volume` × `amplitude`. Only the samples a score's notes need are decoded.
 
-**Drum kits.** A region is unpitched when `pitch_keytrack=0`, or it covers one key with no key centre
-given. Unpitched regions map by key to General MIDI drum numbers (35 kick, 38 snare, 42 closed hat
-…), so a GM-laid-out kit plays a drum part note for note, each hit as recorded. A drum part's menu
-offers the built-in kit and SFZ instruments with at least one GM drum.
+**Envelope and note off.** Delay, then a linear attack, hold, an exponential decay to the sustain
+level (within 1% at the decay time), held while the note is; at note off the release falls from
+wherever the envelope got to. One-shots and drum hits ignore note off. Release-trigger regions start
+at note off at the note's velocity, quieter by `rt_decay` dB for each second it was held. A voice
+in group G stops (in 6 ms) voices still sounding whose `off_by` is G: open hi-hats choke.
 
-**Storage and model.** Cache API `coda-sfz-v1`: `coda-sfz/<pack>/index.json` (the parsed
-instruments, sample paths, rates, loops, roots) and `coda-sfz/<pack>/s<n>` (each sample's bytes).
-A part's `staff.sound` is `sfz:<pack>:<n>`; `program` stays the fallback and is what MusicXML saves.
-Notes the instrument has no region for, or a pack no longer in this browser, play the part's GM
-instrument (drums: the GM kit) with the usual status line. Deleting removes the whole pack.
+**Drum kits.** A region is a drum hit when `pitch_keytrack=0`, or it covers one key with no
+`pitch_keycenter` (`key=38`; one key with a key centre is one note of a pitched instrument). A
+program is a kit when most of its regions are hits; hits map by key to General MIDI drum numbers
+(35 kick, 38 snare, 42 closed hat…), so a GM-laid-out kit plays a drum part note for note, each hit
+as recorded. A drum part's menu offers the built-in kit and the kits.
+
+**Storage and model.** Cache API `coda-sfz-v1`: `coda-sfz/<pack>/index.json` (the library name,
+`sfz` or `sf2`, the parsed programs, sample paths, rates, loops, roots) and `coda-sfz/<pack>/s<n>`
+(each sample's bytes). A part's `staff.sound` is `sfz:<pack>:<n>`; `program` stays the fallback and
+is what MusicXML saves. Notes the program has no region for, or a library no longer in this browser,
+play the part's GM instrument (drums: the GM kit) with the usual status line. Deleting removes the
+whole library.
+
+**Picker.** Each part's sound menu has one group per library, its programs in the library's own
+order, then "Your recordings", then the 128 GM sounds.
 
 **Export stems.** File ▸ Export ▸ Export stems renders each track that is on by itself through
 `renderStems` and zips (fflate, stored, no compression) one 16-bit stereo WAV per part, named
 `<part>.wav` (unsafe characters replaced; repeats numbered "Name (2).wav"). Timing comes from the
-whole score (fermatas and tempo in other parts included), so every stem is the same length (the
-piece plus 2.5 s of ring-out) and the first bar starts at sample 0, ready to line up in a DAW.
+whole score (fermatas and tempo in other parts included). Every stem is exactly the piece's length
+in frames, first bar at sample 0, and whatever rings on past the end (releases, cymbals) is mixed
+back in at the start, so each stem loops seamlessly in a game or DAW and they stay aligned.
 Count-in and click are not included. Each stem passes through the same compressor as the mix.
+
+**Checked with** VSCO 2 CE Tenor Trombone (sustain, staccato, vibrato), Karoryfer Big Rusty Drums
+`02-basic.sfz`, Karoryfer Sneakybass `02-sneakybass_pluck.sfz` and GeneralUser GS 2.0.3 (presets
+027 Clean Guitar and 029 Overdrive Guitar), imported into Chromium and rendered; pitches confirmed
+with the transcriber (§44). Not checked by ear.

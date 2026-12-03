@@ -75,7 +75,7 @@ only says what to build in what order and how to know each phase is finished.
 | 47 | One-click PDF (needs a dependency: ask first) | planned |
 | 48 | Home screen app on iPad: manifest, icons, safe areas, offline shell, long-press menu, share-sheet export, Apple Pencil hover (DESIGN §43) | done (checked in an emulated iPad, not on a real one) |
 | 49 | Transcribe audio: one melody line from the microphone or an audio file into a new score (DESIGN §44) | done (checked with synthesized tones and a fake microphone, not a real voice) |
-| 50 | SFZ multisample instruments (folder or zip, velocity layers, loops, GM drum kits) and Export stems (DESIGN §45) | done (checked with synthesized samples, not a large real-world SFZ library) |
+| 50 | SFZ and SF2 instruments (folder, zip or .sf2; velocity layers and curves, envelopes, loops, round robins, release triggers, controller defaults, GM drum kits) and looping Export stems (DESIGN §45) | done (checked with VSCO 2 CE trombone, Big Rusty Drums, Sneakybass and GeneralUser GS in Chromium, not by ear) |
 
 ---
 

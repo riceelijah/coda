@@ -603,11 +603,11 @@
       <label for="us-high">Highest note</label><select id="us-high"></select>
     </div>
     <p class="note" id="us-msg">One recording, played higher or lower for the other notes in its range; notes outside it use the part's instrument. Sounds stay in this browser. Saved files keep only the part's instrument.</p>
-    <h3>SFZ instruments</h3>
-    <p class="note">A multisampled instrument: an .sfz file with its WAV, FLAC or Ogg samples, as a folder or a zip. Drum kits laid out on the General MIDI drum map can play drum parts.</p>
+    <h3>SFZ and SF2 instruments</h3>
+    <p class="note">A multisampled library: an .sfz file with its WAV, FLAC or Ogg samples (a folder or a zip), or a SoundFont (.sf2). Each program or preset can be picked for a part. Drum kits laid out on the General MIDI drum map can play drum parts.</p>
     <div class="actions sfz-actions">
       <button class="btn" type="button" id="sfz-dir-b">Import folder…</button><input id="sfz-dir" type="file" webkitdirectory multiple hidden>
-      <button class="btn" type="button" id="sfz-zip-b">Import zip or files…</button><input id="sfz-zip" type="file" accept=".zip,.sfz,.wav,.flac,.ogg,application/zip" multiple hidden>
+      <button class="btn" type="button" id="sfz-zip-b">Import zip, SF2 or files…</button><input id="sfz-zip" type="file" accept=".zip,.sfz,.sf2,.wav,.flac,.ogg,application/zip" multiple hidden>
     </div>
     <p class="note" id="sfz-msg" aria-live="polite"></p>
     <div class="actions">
@@ -770,8 +770,8 @@
       <tr><td>Score ▸ Parts and instruments…</td><td>Add, remove, rename and reorder parts, and pick each part's sound</td></tr>
       <tr><td>Score ▸ Parts and instruments… ▸ Concert pitch / B♭ / F…</td><td>Write a part for a transposing instrument; it still sounds the same</td></tr>
       <tr><td>Score ▸ Parts and instruments… ▸ Your sounds…</td><td>Use your own recording for a part; saved files keep only the part's instrument</td></tr>
-      <tr><td>Score ▸ Parts and instruments… ▸ Your sounds… ▸ Import folder / zip</td><td>Add an SFZ multisampled instrument or GM drum kit (its .sfz file and WAV/FLAC/Ogg samples)</td></tr>
-      <tr><td>File ▸ Export ▸ Export stems</td><td>A zip with one WAV per part, all the same length, starting at bar 1</td></tr>
+      <tr><td>Score ▸ Parts and instruments… ▸ Your sounds… ▸ Import folder / zip</td><td>Add an SFZ or SF2 sample library (programs, presets and GM drum kits) for parts to use</td></tr>
+      <tr><td>File ▸ Export ▸ Export stems</td><td>A zip with one WAV per part, all the same length from bar 1, looping seamlessly</td></tr>
       <tr><td>Layer 1–4 (lower left)</td><td>Pick which layer you enter and edit in (Notes ▸ Layer); other layers show grey</td></tr>
       <tr><td>Chord button</td><td>Clicks add notes to the selected note instead of after it</td></tr>
     </table>

@@ -6,7 +6,7 @@ const SHELL = [
   "./", "index.html", "favicon.svg", "manifest.webmanifest", "icons/apple-touch-icon.png",
   "vendor/vexflow.js", "vendor/fflate.js",
   "src/app.js", "src/model.js", "src/render.js", "src/play.js", "src/usersounds.js", "src/gm.js",
-  "src/demo.js", "src/store.js", "src/drums.js", "src/drumsynth.js", "src/mp3.js", "src/transcribe.js", "src/listen.js", "src/sfz.js", "src/stems.js",
+  "src/demo.js", "src/store.js", "src/drums.js", "src/drumsynth.js", "src/mp3.js", "src/transcribe.js", "src/listen.js", "src/sfz.js", "src/sf2.js", "src/stems.js",
   "src/io/open.js", "src/io/util.js", "src/io/musicxml.js", "src/io/mscz.js", "src/io/midi.js", "src/io/musx.js",
 ];
 

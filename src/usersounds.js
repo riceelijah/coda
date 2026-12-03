@@ -80,7 +80,8 @@ export async function addSfz(set, name, { cacheName = SFZ_CACHE, pack = crypto.r
       await c.put(sfzUrl(pack, "s" + k), new Response(bytes, { headers: { "content-type": "application/octet-stream" } }));
       onProgress(k + 1, samples.length);
     }
-    const index = { name: String(name).slice(0, 80), samples: meta, instruments: instruments.map((i) => ({ name: i.name.slice(0, 80), regions: i.regions, report: i.report })) };
+    const index = { name: String(name).slice(0, 80), kind: set.kind || "sfz", samples: meta,
+      instruments: instruments.map((i) => ({ name: i.name.slice(0, 80), regions: i.regions, report: i.report, bank: i.bank, program: i.program, cc: i.cc })) };
     await c.put(sfzUrl(pack, "index.json"), new Response(JSON.stringify(index), { headers: { "content-type": "application/json" } }));
   } catch (e) { await removeSfz(pack, { cacheName }); throw e; }
   return { pack, instruments: instruments.map((i, n) => ({ id: `sfz:${pack}:${n}`, name: i.name, report: i.report })) };
@@ -98,13 +99,15 @@ export async function listSfz({ cacheName = SFZ_CACHE } = {}) {
     for (const req of await c.keys()) {
       if (!req.url.endsWith("/index.json")) continue;
       const pack = req.url.split("/").slice(-2)[0], idx = await sfzIndex(c, pack);
-      idx?.instruments.forEach((i, n) => out.push({ id: `sfz:${pack}:${n}`, pack, name: i.name, packName: idx.name, regions: i.regions.length, drums: i.report?.drums || 0 }));
+      idx?.instruments.forEach((i, n) => out.push({ id: `sfz:${pack}:${n}`, pack, n, name: i.name, packName: idx.name, kind: idx.kind || "sfz", regions: i.regions.length, drums: i.report?.drums || 0 }));
     }
-    return out.sort((a, b) => a.name.localeCompare(b.name));
+    // by library, then in the library's own order (an SF2's bank and program)
+    return out.sort((a, b) => a.packName.localeCompare(b.packName) || a.pack.localeCompare(b.pack) || a.n - b.n);
   } catch { return []; }
 }
 
 // One instrument: {id, name, regions, samples: [{path, rate, loop, root}]}, without the audio; null when gone.
+// (An SF2 pack's index holds every preset; play.js keeps what it reads.)
 export async function getSfz(id, { cacheName = SFZ_CACHE } = {}) {
   try {
     const { pack, n } = splitId(id), idx = await sfzIndex(await caches.open(cacheName), pack), inst = idx?.instruments[n];

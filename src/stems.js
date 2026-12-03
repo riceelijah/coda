@@ -17,7 +17,7 @@ export function stemNames(names) {
 export async function stemsZip(score, onStatus = () => {}, opts = {}) {
   const parts = tracks(score).filter((t) => t.on);
   if (!parts.length) throw new Error("every track is off: turn one on in Tracks");
-  const { stems, status } = await renderStems(score, parts, onStatus, opts.rate, opts.waitMs);
+  const { stems, status } = await renderStems(score, parts, onStatus, opts.rate, opts.waitMs, opts.loop ?? true);
   const names = stemNames(stems.map((s) => s.name)), files = {};
   stems.forEach((s, k) => { files[names[k]] = [wavBytes(s.buffer), { level: 0 }]; }); // WAV barely compresses
   onStatus("Zipping…");

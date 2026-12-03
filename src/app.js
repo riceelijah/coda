@@ -3,6 +3,7 @@ import * as M from "./model.js";
 import { render, SHEET_W, LYRIC_LINE } from "./render.js";
 import { play, stop, isPlaying, audition, prefetch, noteName, forgetUserSound, forgetSfz, renderAudio, wavBytes, recordType, recordCompressed } from "./play.js";
 import { collectSfz, sfzNote, SFZ_SAMPLE } from "./sfz.js";
+import { parseSf2, sf2Set } from "./sf2.js";
 import * as usnd from "./usersounds.js";
 import { GM, FAMILIES } from "./gm.js";
 import { demoScore } from "./demo.js";
@@ -1339,17 +1340,25 @@ const soundValue = (st) => (st.sound ? "u:" + st.sound : String(st.program ?? 0)
 // Your sounds as an extra group in each part's menu; `picks` keeps choices made before a refresh.
 async function fillOwnSounds(picks = null) {
   const [one, sfz] = await Promise.all([usnd.listSounds(), usnd.listSfz()]);
-  const sfzOpts = sfz.map((u) => ({ id: u.id, name: `${u.name} (SFZ${u.drums ? ", drum kit" : ""})`, drums: u.drums }));
+  // one group per imported library (DESIGN §45), its programs or presets in its own order, then
+  // single recordings; a drum part lists drum kits only
+  const libs = new Map();
+  for (const u of sfz) {
+    if (!libs.has(u.pack)) libs.set(u.pack, { label: `${u.packName} (${u.kind.toUpperCase()})`, items: [] });
+    libs.get(u.pack).items.push({ id: u.id, name: u.drums ? `${u.name} (drum kit)` : u.name, drums: u.drums });
+  }
   for (const sel of $("inst-rows").querySelectorAll("select.snd:not(:disabled)")) {
     const keep = picks?.get(sel) ?? sel.value, perc = sel.classList.contains("perc");
-    // a drum part: SFZ kits only (DESIGN §45); other parts: every sound
-    const own = perc ? sfzOpts.filter((u) => u.drums) : [...one, ...sfzOpts];
-    sel.querySelector("optgroup.own")?.remove();
-    const g = document.createElement("optgroup");
-    g.className = "own"; g.label = "Your sounds";
-    for (const u of own) g.appendChild(new Option(u.name, "u:" + u.id));
-    if (keep.startsWith("u:") && !own.some((u) => "u:" + u.id === keep)) g.appendChild(new Option("(sound no longer in this browser)", keep));
-    if (g.children.length) sel.prepend(g);
+    sel.querySelectorAll("optgroup.own").forEach((g) => g.remove());
+    const groups = [...libs.values()].map((l) => ({ label: l.label, items: perc ? l.items.filter((u) => u.drums) : l.items }));
+    if (!perc) groups.push({ label: "Your recordings", items: one });
+    if (keep.startsWith("u:") && !groups.some((g) => g.items.some((u) => "u:" + u.id === keep))) groups.push({ label: "Your sounds", items: [{ id: keep.slice(2), name: "(sound no longer in this browser)" }] });
+    for (const { label, items } of groups.filter((x) => x.items.length).reverse()) {
+      const g = document.createElement("optgroup");
+      g.className = "own"; g.label = label;
+      for (const u of items) g.appendChild(new Option(u.name, "u:" + u.id));
+      sel.prepend(g);
+    }
     sel.value = keep;
   }
 }
@@ -1490,8 +1499,8 @@ function fillNoteSelect(sel, value) {
 
 async function listOwnSounds() {
   const list = $("us-list");
-  const own = await usnd.listSounds();
-  list.replaceChildren(...own.map((u) => {
+  const [own, sfz] = await Promise.all([usnd.listSounds(), usnd.listSfz()]); // read first, then fill in one go (calls can overlap)
+  const items = own.map((u) => {
     const li = document.createElement("li"), name = document.createElement("span"), del = document.createElement("button");
     name.textContent = `${u.name} — recorded at ${noteName(u.root)}, plays ${noteName(u.low)}–${noteName(u.high)}`;
     del.type = "button"; del.className = "btn"; del.textContent = "Delete";
@@ -1503,24 +1512,27 @@ async function listOwnSounds() {
     };
     li.append(name, del);
     return li;
-  }));
+  });
   const packs = new Map();
-  for (const u of await usnd.listSfz()) { if (!packs.has(u.pack)) packs.set(u.pack, []); packs.get(u.pack).push(u); }
+  for (const u of sfz) { if (!packs.has(u.pack)) packs.set(u.pack, []); packs.get(u.pack).push(u); }
   for (const insts of packs.values()) {
     const li = document.createElement("li"), name = document.createElement("span"), del = document.createElement("button");
-    name.textContent = insts.map((u) => `${u.name} (SFZ, ${u.regions} region${u.regions === 1 ? "" : "s"}${u.drums ? `, ${u.drums} GM drums` : ""})`).join(" · ");
+    const kind = insts[0].kind.toUpperCase(), what = kind === "SF2" ? "preset" : "program";
+    name.textContent = insts.length > 4 ? `${insts[0].packName} (${kind}, ${insts.length} ${what}s)`
+      : insts.map((u) => `${u.name} (${kind}, ${u.regions} region${u.regions === 1 ? "" : "s"}${u.drums ? `, ${u.drums} GM drums` : ""})`).join(" · ");
     del.type = "button"; del.className = "btn"; del.textContent = "Delete";
     del.onclick = async () => {
-      const what = insts.length > 1 ? `${insts.length} SFZ instruments from "${insts[0].packName}"` : `"${insts[0].name}"`;
+      const what = insts.length > 1 ? `"${insts[0].packName}" (${insts.length} instruments)` : `"${insts[0].name}"`;
       if (!confirm(`Delete ${what} from this browser? Parts using ${insts.length > 1 ? "them" : "it"} will play their instrument instead.`)) return;
       await usnd.removeSfz(insts[0].pack);
       insts.forEach((u) => forgetSfz(u.id));
       listOwnSounds();
     };
     li.append(name, del);
-    list.appendChild(li);
+    items.push(li);
   }
-  if (!list.children.length) { const li = document.createElement("li"); li.textContent = "No sounds yet."; list.appendChild(li); }
+  if (!items.length) { const li = document.createElement("li"); li.textContent = "No sounds yet."; items.push(li); }
+  list.replaceChildren(...items);
 }
 
 // SFZ instruments from a folder, a zip, or loose files (DESIGN §45).
@@ -1532,6 +1544,7 @@ async function importSfz(input) {
   const size = picked.reduce((a, f) => a + f.size, 0), zips = picked.filter((f) => /\.zip$/i.test(f.name));
   const gb = (n) => `${n / 1024 ** 3} GB`;
   if (size > usnd.SFZ_MAX_BYTES) { say(`That's too big (the limit is ${gb(usnd.SFZ_MAX_BYTES)}).`); return; }
+  if (picked.some((f) => /\.sf2$/i.test(f.name) && f.size > usnd.SFZ_MAX_ZIP)) { say(`That SoundFont is too big (the limit is ${gb(usnd.SFZ_MAX_ZIP)}).`); return; }
   if (zips.some((f) => f.size > usnd.SFZ_MAX_ZIP)) { say(`That zip is too big (the limit is ${gb(usnd.SFZ_MAX_ZIP)}). Unzip it and import the folder instead.`); return; }
   say("Reading…");
   // samples are read only when stored, one at a time; .sfz and #include files are read now
@@ -1553,6 +1566,20 @@ async function importSfz(input) {
       }
     }
   } catch { say("Couldn't read that zip."); return; }
+  // SoundFonts: each is its own library
+  const sf2s = files.filter((f) => /\.sf2$/i.test(f.path)), said = [];
+  for (const f of sf2s) {
+    try {
+      const bytes = f.bytes || await f.read(), lib = f.path.split("/").pop().replace(/\.sf2$/i, "");
+      say(`Reading ${lib}…`);
+      const parsed = parseSf2(bytes), set = sf2Set(bytes, parsed);
+      if (!set.instruments.length) { said.push(`${lib}: no presets with samples.`); continue; }
+      await usnd.addSfz(set, parsed.name || lib, { onProgress: (k, n) => say(`Storing ${lib} samples… ${k} of ${n}`) });
+      const note = sfzNote(set.instruments[0].report);
+      said.push(`Added "${parsed.name || lib}" (${set.instruments.length} preset${set.instruments.length > 1 ? "s" : ""}).${note ? " " + note[0].toUpperCase() + note.slice(1) + "." : ""}`);
+    } catch (e) { said.push(e.name === "QuotaExceededError" ? "Not added: this browser ran out of storage space for it." : `Not added: ${e.message || e}.`); }
+  }
+  if (sf2s.length && !files.some((f) => /\.sfz$/i.test(f.path))) { say(said.join(" ") + " Pick a preset for a part in the Instruments list."); listOwnSounds(); return; }
   const first = picked[0], sfzFile = files.find((f) => /\.sfz$/i.test(f.path));
   const name = (first.webkitRelativePath ? first.webkitRelativePath.split("/")[0] : /\.zip$/i.test(first.name) ? first.name : sfzFile?.path.split("/").pop() || "SFZ").replace(/\.(zip|sfz)$/i, "");
   let added;
@@ -1563,10 +1590,10 @@ async function importSfz(input) {
         : "Couldn't store it (browser storage may be full or blocked).");
     return;
   }
-  say(added.instruments.map((i) => {
+  say(said.join(" ") + (said.length ? " " : "") + added.instruments.map((i) => {
     const note = sfzNote(i.report);
     return `Added "${i.name}" (${i.report.regions} region${i.report.regions === 1 ? "" : "s"}${i.report.drums ? `, ${i.report.drums} GM drums` : ""}).${note ? " " + note[0].toUpperCase() + note.slice(1) + "." : ""}`;
-  }).join(" ") + " Pick it for a part in the Instruments list.");
+  }).join(" ") + " Pick one for a part in the Instruments list.");
   listOwnSounds();
 }
 
