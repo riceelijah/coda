@@ -1689,7 +1689,7 @@ pen events, not on a real iPad.
 
 ## 44. Transcribe audio (Phase 49)
 
-File ▸ Transcribe audio… turns one melody line, sung, whistled or played, into a new score. Opening
+Edit ▸ Transcribe audio… turns one melody line, sung, whistled or played, into a new score. Opening
 or dropping an audio file (WAV, MP3, M4A, Ogg, FLAC, AIFF, or a video's sound track) opens the same
 dialog with that file. The dialog sets the time signature, the tempo, and the shortest note value
 (16th, 8th or quarter: the grid the rhythm snaps to). The result replaces the open score like an

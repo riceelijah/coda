@@ -77,7 +77,7 @@ Ordered roughly by how often they come up for students, teachers and hobbyists.
 | **One-click PDF** without the print dialog | Needs a PDF library: a new dependency, so ask first. | M |
 | **Seven-note tuplets** | The 480-ticks-a-quarter grid has no factor of 7; changing it changes every stored length. | M |
 | **Touch / tablet entry** | **Partly done (Phases 46, 48):** tapped submenus open, finger drags scroll, long-press opens the right-click menu, Apple Pencil hover previews the note. Not tried on a real tablet. | M |
-| **Transcribe audio** (sing or play a melody into notes) | **Done (Phase 49):** File ▸ Transcribe audio…, from the microphone or a file. One line only: chords need a trained model, a new dependency. Not inserted at the caret yet. | — |
+| **Transcribe audio** (sing or play a melody into notes) | **Done (Phase 49):** Edit ▸ Transcribe audio…, from the microphone or a file. One line only: chords need a trained model, a new dependency. Not inserted at the caret yet. | — |
 | **Accessibility**: screen-reader navigation of the score | MuseScore is investing here for blind musicians. Coda's model makes a text description of the selected note cheap to produce. | M |
 
 ## 5. Not planned for now
