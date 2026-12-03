@@ -193,6 +193,11 @@
   #lib-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
   #lib-list li > div:last-child { display: flex; gap: 6px; flex-shrink: 0; }
   #lib-list .meta, dialog .note { font-size: 12px; opacity: .75; }
+  #transcribe .tr-check { display: flex; gap: 6px; align-items: center; }
+  #transcribe .tr-check input { width: auto; }
+  #tr-meter { height: 6px; border-radius: 3px; background: var(--desk); border: 1px solid var(--border); margin-top: 14px; overflow: hidden; }
+  #tr-meter div { height: 100%; width: 0; background: var(--accent); transition: width .08s; }
+  #transcribe [hidden] { display: none; }
   #us-list { list-style: none; margin: 0 0 12px; padding: 0; max-height: 30vh; overflow: auto; }
   #us-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 
@@ -233,6 +238,7 @@
       <div class="mlist" role="menu" hidden>
         <button role="menuitem" id="b-new">New…</button>
         <button role="menuitem" id="b-open" data-short="mod+O">Open file…</button>
+        <button role="menuitem" id="b-transcribe">Transcribe audio…</button>
         <button role="menuitem" id="b-lib">Scores in this browser…</button>
         <hr>
         <button role="menuitem" id="b-save" data-short="mod+S">Save as MusicXML</button>
@@ -597,6 +603,29 @@
     <div class="actions">
       <button class="btn" type="button" id="us-add">Add sound</button>
       <button class="btn primary" value="done">Done</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="transcribe">
+  <form method="dialog">
+    <h2>Transcribe audio</h2>
+    <div class="form">
+      <label for="tr-src">From</label>
+      <select id="tr-src"><option value="mic">Microphone</option><option value="file">Audio file</option></select>
+      <label for="tr-file" class="tr-file">File</label><input id="tr-file" class="tr-file" type="file" accept="audio/*,video/*">
+      <label for="tr-time">Time</label>
+      <select id="tr-time"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option><option>12/8</option><option>2/2</option></select>
+      <label for="tr-tempo">Tempo</label><input id="tr-tempo" type="number" min="30" max="300" step="1" placeholder="Detect from the audio">
+      <label for="tr-grid">Shortest note</label>
+      <select id="tr-grid"><option value="120">16th</option><option value="240" selected>8th</option><option value="480">Quarter</option></select>
+      <span class="tr-mic"></span><label class="tr-mic tr-check"><input type="checkbox" id="tr-click" checked> Count in one bar, then click the beat</label>
+    </div>
+    <div id="tr-meter" hidden><div></div></div>
+    <p class="note" id="tr-msg"></p>
+    <div class="actions">
+      <button class="btn" type="button" id="tr-cancel">Cancel</button>
+      <button class="btn primary" type="button" id="tr-go">Record</button>
     </div>
   </form>
 </dialog>

@@ -7,6 +7,7 @@ import { GM, FAMILIES } from "./gm.js";
 import { demoScore } from "./demo.js";
 import * as store from "./store.js";
 import { DRUMS } from "./drums.js";
+import { startRecording, decodeFile } from "./listen.js";
 
 const $ = (id) => document.getElementById(id);
 const PREFIX = "coda."; // library keys: coda.doc.<id>, coda.current (DESIGN §12)
@@ -1787,6 +1788,7 @@ const CMD = {
   "b-new": { run: () => openSetup(true) },
   "b-open": { run: () => $("file").click() },
   "b-lib": { run: () => openLibrary() },
+  "b-transcribe": { run: () => openTranscribe() },
   "b-save": { run: () => saveFile() },
   "x-pdf": { run: () => { if (leftOut()) message("Print and PDF show every part; tracks that are off only leave playback and exports."); window.print(); } },
   "b-print": { run: () => window.print() },
@@ -2220,8 +2222,110 @@ async function saveFile() {
   } catch (e) { console.error(e); message("Saving is not available yet", true); }
 }
 
+// ---------- transcribe audio (DESIGN §44) ----------
+// One melody line from the microphone or an audio file, into a new score.
+
+const AUDIO_EXT = /\.(wav|wave|mp3|m4a|aac|ogg|oga|opus|flac|aif|aiff|caf|webm|mp4|mov)$/i;
+const isAudioFile = (f) => /^(audio|video)\//.test(f.type) || AUDIO_EXT.test(f.name);
+const tr = { rec: null, file: null, busy: false };
+
+function openTranscribe(file = null) {
+  tr.file = file;
+  $("tr-src").value = file ? "file" : "mic";
+  $("tr-file").value = "";
+  $("tr-tempo").value = "";
+  trMode();
+  if (file) $("tr-msg").textContent = `“${file.name}”: set the time and shortest note, then Transcribe.`;
+  $("transcribe").showModal();
+}
+
+function trMode() {
+  const mic = $("tr-src").value === "mic", click = $("tr-click").checked;
+  document.querySelectorAll("#transcribe .tr-file").forEach((el) => (el.hidden = mic || !!tr.file));
+  document.querySelectorAll("#transcribe .tr-mic").forEach((el) => (el.hidden = !mic));
+  if (mic) $("tr-tempo").value = click ? $("tr-tempo").value || M.tempoAt(state.score, 0) : "";
+  $("tr-tempo").required = mic && click;
+  $("tr-go").textContent = mic ? "Record" : "Transcribe";
+  $("tr-go").disabled = false;
+  $("tr-meter").hidden = true;
+  $("tr-msg").textContent = mic
+    ? "Sing, whistle or play one melody line. Headphones keep the click out of the recording. Press Stop when you're done."
+    : "Choose a recording of one melody line. Chords and backing tracks come out as their strongest note.";
+}
+
+const trOpts = () => ({
+  time: $("tr-time").value.split("/").map(Number),
+  grid: +$("tr-grid").value,
+  bpm: +$("tr-tempo").value > 0 ? Math.max(30, Math.min(300, Math.round(+$("tr-tempo").value))) : null,
+});
+
+async function trGo() {
+  if (tr.busy) return;
+  const o = trOpts();
+  if ($("tr-src").value === "file") {
+    const file = tr.file || $("tr-file").files[0];
+    if (!file) { $("tr-msg").textContent = "Choose an audio file first."; return; }
+    tr.busy = true; $("tr-go").disabled = true;
+    try {
+      $("tr-msg").textContent = "Reading the file…";
+      const a = await decodeFile(file);
+      await trFinish(a, { ...o, origin: null, name: file.name.replace(/\.[^.]+$/, "") }, file.name);
+    } catch (e) { trFail(e); }
+    return;
+  }
+  if (tr.rec) { // second press: stop and transcribe
+    const rec = tr.rec; tr.rec = null;
+    tr.busy = true; $("tr-go").disabled = true; $("tr-meter").hidden = true;
+    try { await trFinish(await rec.stop(), { ...o, name: "Recording" }, "Recording"); } catch (e) { trFail(e); }
+    return;
+  }
+  const click = $("tr-click").checked;
+  if (click && !o.bpm) { $("tr-msg").textContent = "Set a tempo for the click."; return; }
+  try {
+    stopPlay();
+    const bar = $("tr-meter").firstElementChild;
+    tr.rec = await startRecording({ bpm: o.bpm || 100, time: o.time, click,
+      onLevel: (v) => (bar.style.width = Math.round(v * 100) + "%"),
+      onTime: (t) => { if (!tr.busy) $("tr-msg").textContent = t < 0 ? `Count-in… ${Math.ceil(-t * o.bpm / 60)}` : `Recording ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`; } });
+    $("tr-meter").hidden = false;
+    $("tr-go").textContent = "Stop";
+    $("tr-src").disabled = true;
+  } catch (e) { tr.rec = null; trFail(e); }
+}
+
+async function trFinish(a, opts, label) {
+  $("tr-msg").textContent = "Listening for notes…";
+  const { transcribe } = await import("./transcribe.js");
+  const { score, report } = await transcribe(a.channels, a.sampleRate, {
+    ...opts, origin: opts.origin ?? a.origin ?? null,
+    onProgress: (p) => ($("tr-msg").textContent = `Listening for notes… ${Math.round(p * 100)}%`),
+  });
+  tr.busy = false;
+  $("transcribe").close("done");
+  replaceScore(score);
+  prefetch(score);
+  showReport(label, report);
+}
+
+function trFail(e) {
+  console.error(e);
+  tr.busy = false;
+  $("tr-go").disabled = false;
+  $("tr-src").disabled = false;
+  if ($("tr-src").value === "mic") $("tr-go").textContent = "Record";
+  $("tr-meter").hidden = true;
+  $("tr-msg").textContent = e.message || String(e);
+}
+
+function closeTranscribe() {
+  if (tr.rec) { tr.rec.cancel(); tr.rec = null; }
+  tr.busy = false; tr.file = null;
+  $("tr-src").disabled = false;
+}
+
 async function openFile(file) {
   if (!file) return;
+  if (isAudioFile(file)) { openTranscribe(file); return; }
   try {
     const { openFile: open } = await import("./io/open.js");
     const { score, report } = await open(file);
@@ -2304,6 +2408,11 @@ function init() {
   $("title").onclick = $("composer").onclick = () => openSetup(false);
   $("setup").addEventListener("close", closeSetup);
   $("setup-cancel").onclick = () => $("setup").close("cancel");
+  $("transcribe").addEventListener("close", closeTranscribe);
+  $("tr-cancel").onclick = () => $("transcribe").close("cancel");
+  $("tr-go").onclick = trGo;
+  $("tr-src").onchange = $("tr-click").onchange = trMode;
+  $("tr-file").onchange = () => { const f = $("tr-file").files[0]; if (f) $("tr-msg").textContent = `“${f.name}”: ready to transcribe.`; };
   $("file").onchange = (e) => { openFile(e.target.files[0]); e.target.value = ""; };
   $("b-play").onclick = startPlay;
   $("b-stop").onclick = stopPlay;

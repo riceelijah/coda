@@ -1686,3 +1686,39 @@ expired during a long render) it falls back to the normal download; closing the 
 Ceilings: the home screen app has storage separate from Safari's, so scores don't carry over except as
 files. Safari has no Web MIDI (§42). Checked in Chromium emulating an iPad with synthetic touch and
 pen events, not on a real iPad.
+
+## 44. Transcribe audio (Phase 49)
+
+File ▸ Transcribe audio… turns one melody line, sung, whistled or played, into a new score. Opening
+or dropping an audio file (WAV, MP3, M4A, Ogg, FLAC, AIFF, or a video's sound track) opens the same
+dialog with that file. The dialog sets the time signature, the tempo, and the shortest note value
+(16th, 8th or quarter: the grid the rhythm snaps to). The result replaces the open score like an
+imported file, with a report.
+
+**Sources.** *Microphone*: browser echo cancellation, noise suppression and gain control are off.
+With "Count in one bar, then click the beat" on (the default, tempo required, filled from the score),
+a bar of clicks plays first and bar 1 starts on the next downbeat; the click keeps going until Stop.
+Clicks are noise bursts, which the pitch detector reads as unpitched, but headphones are better.
+With the click off, the tempo can be left empty to detect it. *Audio file*: decoded by the browser.
+
+**Analysis** (`src/transcribe.js`, pure, no new dependencies). Mix to mono and box-filter down to
+about 16 kHz. YIN pitch (threshold 0.15, A1 to G6) every 10 ms over a 25 ms window; frames quieter
+than 35 dB under the loud parts are skipped. A 5-frame median removes octave slips, and the whole
+take is re-centred if it sits off A = 440. A note ends on 30 ms of silence, a change of pitch held
+for 3 frames, or a fresh attack (6 dB over the last 50 ms) on the same pitch. Notes under 50 ms are
+dropped and counted. Each note's pitch is the median of its frames.
+
+**Tempo, key, rhythm.** With no tempo set: autocorrelation of the note starts, 40–220 BPM, weighted
+towards 110 so a beat isn't read as a half or double (reported, with a hint to set it if wrong).
+Without a click, the first note is on beat 1. Starts and ends snap to the grid; a gap of one grid
+step or less closes up so legato lines don't fill with rests; two notes on one step keep the first
+(counted). Key signature: Krumhansl–Kessler profiles weighted by length (minor keys use the relative
+major's signature). Notation then goes through `staffFromNotes` from the MIDI importer (§9.4):
+barlines, ties, spelling in the key, a bass clef when the notes average below middle C.
+
+Ceilings: one line only, so chords and backing come out as their strongest note (polyphonic
+transcription needs a trained model, a new dependency). No tuplets, swing feel, dynamics or
+articulations. Up to 10 minutes. Microphone timing doesn't correct for input latency (tens of ms,
+under a 16th at normal tempos). The result is a new score, not inserted at the caret; copy and paste
+moves it. Checked with synthesized tones and Chromium's fake microphone, not a real voice or
+instrument.

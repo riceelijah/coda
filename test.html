@@ -184,7 +184,7 @@ check("broken ties cleared; paste refuses part-filled bars", () => {
 });
 
 // Later phases append checks here via test modules.
-const extra = ["./src/io/tests.js"];
+const extra = ["./src/io/tests.js", "./src/tests-transcribe.js"];
 for (const path of extra) {
   try { const mod = await import(path); await mod.run({ check: checkAsync, eq, M }); }
   catch (e) { if (!String(e).includes("Failed to fetch") && !String(e).includes("Importing a module")) log(false, "load " + path, e.stack || String(e)); }

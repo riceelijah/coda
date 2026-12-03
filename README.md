@@ -20,6 +20,7 @@ Coda is an independent project and is not affiliated with or endorsed by MakeMus
 - **Falls and slides:** Notes ▸ Brass effects ▸ Scoop, Fall and Doit for brass effects, and Notes ▸ Brass effects ▸ Slide to next for a trombone-style glissando (select a phrase to make every note glide into the next). They play as real pitch bends.
 - **Score ▸ Key and time** changes the key or time signature from the current bar on; **Score ▸ Clef from this bar** changes a staff's clef. **View** zooms the score.
 - **Score ▸ Parts and instruments** adds, removes, renames and reorders parts (treble, bass, alto or tenor staff, or a grand staff), and picks a sound for each part from the 128 General MIDI instruments (New also asks for one). Sounds download the first time a part uses them and are then kept in your browser; without a connection, parts play a plain tone. Each part can also be set to a transposing instrument (B♭ clarinet or trumpet, F horn, E♭ alto sax and others): the notes are then written for that instrument and still sound the same.
+- **File ▸ Transcribe audio…** turns a melody you sing, whistle or play into notes, from the microphone (with a count-in and click) or an audio file. It hears one note at a time, so chords and backing tracks come out as their strongest note, and the result usually needs some tidying. Opening an audio file does the same.
 - **Play** plays from the current bar.
 - **File ▸ Print…** (Ctrl/Cmd+P) prints the score.
 - **File ▸ Export** saves the score as a PDF (through your browser's print dialog), MusicXML, compressed MusicXML (`.mxl`), MuseScore (`.mscz`), MIDI, WAV or MP3 audio, or compressed audio (WebM, Ogg or M4A, whichever your browser can record; it takes as long as the piece).
@@ -60,6 +61,7 @@ Coda is an independent project and is not affiliated with or endorsed by MakeMus
 | MuseScore (`.mscz`, `.mscx`) | Opens (tested with MuseScore 4 files), drum parts included. |
 | MIDI (`.mid`, `.midi`) | Opens as an automatic transcription; it will usually need tidying. Channel 10 becomes a drum staff. |
 | Finale (`.musx`, 2014 and later) | Opens notes, rests, chords, ties, tuplets, layers 1–4 and second voices, keys, time signatures (with C and ¢), clefs, staff names, staccato/accent/tenuto/marcato/fermata, transposing instruments, the opening tempo, an instrument sound when the staff name matches one, dynamics, slurs, hairpins, lyrics (up to 5 verses), clef changes and grace notes. Drum staves open as drum parts, but Finale's drum maps aren't read yet, so each drum is chosen from its place on the staff. Text and tempo marks, other lines and repeats are left out and counted in the report; page layout is not carried over. |
+| Audio (`.wav`, `.mp3`, `.m4a` and others) | Opens File ▸ Transcribe audio… with that file: one melody line becomes a new score. |
 | Finale (`.mus`, 2012 and earlier) | Can't be opened. The format is closed and undocumented, and no open reader exists. Export MusicXML from a copy of Finale or Finale NotePad instead. |
 
 Coda keeps up to four layers (voices) per staff. When a file contains things Coda doesn't support yet

@@ -152,55 +152,9 @@ export function importMIDI(bytes, fileName = "") {
   for (const [key0, src] of sources) {
     n++;
     const perc = key0 === "drums";
-    const notes = src.notes.map((x) => ({ ...x, end: perc ? x.start + PPQ : Math.max(x.end, x.start + GRID) })); // a drum hit lasts to the next one, a beat at most
-    if (!notes.length) continue;
-    notes.sort((a, b) => a.start - b.start || a.midi - b.midi);
-    // one line of chords: group by start; a group's end is its shortest note, clipped to the next group
-    const groups = [];
-    for (const x of notes) {
-      const g = groups[groups.length - 1];
-      if (g && g.start === x.start) { g.midis.add(x.midi); g.end = Math.min(g.end, x.end); g.max = Math.max(g.max, x.end); }
-      else groups.push({ start: x.start, end: x.end, max: x.end, midis: new Set([x.midi]) });
-    }
-    let cut = 0;
-    groups.forEach((g, i) => {
-      const next = groups[i + 1];
-      if (next && g.end > next.start) { g.end = next.start; cut++; }
-      else if (g.max > g.end) cut++;
-    });
-    if (cut && !perc) report.count("Overlapping notes shortened to fit one voice", cut);
-
-    const staff = { name: src.name || `Track ${n}`, clef: perc ? "percussion" : "treble", brace: false, bars: [],
-      ...(programs.has(key0) && !perc ? { program: programs.get(key0) } : {}) };
-    const pitchesOf = (g) => (perc ? [...g.midis].map(drumPitch).sort((a, b) => a.oct * 7 + a.step - (b.oct * 7 + b.step) || a.drum - b.drum)
-      : [...g.midis].sort((a, b) => a - b).map((m) => spellMidi(m, key)));
-    const emit = (a, b, pitches) => {
-      // split [a,b) at barlines, then into note values; tie all note pieces together
-      const pieces = [];
-      while (a < b) {
-        const bar = a < P ? 0 : Math.floor((a - P) / L) + (P ? 1 : 0);
-        const barEnd = a < P ? P : P + (Math.floor((a - P) / L) + 1) * L;
-        const segEnd = Math.min(b, barEnd);
-        for (const d of splitTicks(segEnd - a)) pieces.push({ bar, d });
-        a = segEnd;
-      }
-      pieces.forEach((p, i) => {
-        while (staff.bars.length <= p.bar) staff.bars.push([]);
-        const on = pitches && (i === 0 || !perc); // a drum hit isn't tied over: the rest of it is rests
-        staff.bars[p.bar].push({ dur: p.d.dur, dots: p.d.dots, tie: !!on && !perc && i < pieces.length - 1,
-          pitches: on ? pitches.map((x) => ({ ...x })) : [] });
-      });
-    };
-    let cursor = 0;
-    let sum = 0, cnt = 0;
-    for (const g of groups) {
-      if (g.start > cursor) emit(cursor, g.start, null);
-      emit(g.start, g.end, pitchesOf(g));
-      cursor = g.end;
-      g.midis.forEach((m) => { sum += m; cnt++; });
-    }
-    if (cnt && sum / cnt < 60 && !perc) staff.clef = "bass";
-    score.staves.push(staff);
+    const staff = staffFromNotes(src.notes, { name: src.name || `Track ${n}`, perc, key, L, P, report,
+      program: programs.has(key0) && !perc ? programs.get(key0) : undefined });
+    if (staff) score.staves.push(staff);
   }
   if (extraPrograms) report.count("Instrument changes mid-track (first one used)", extraPrograms);
   if (!score.staves.length) throw new Error("This MIDI file has no notes Coda can show.");
@@ -233,6 +187,61 @@ export function importMIDI(bytes, fileName = "") {
   }
   report.notes = noteCount(score);
   return { score, report: report.done() };
+}
+
+// One staff from timed notes ({start, end, midi} in ticks on the GRID), as one line of chords split
+// at barlines and tied. L: bar length in ticks; P: pickup length (0 for none). Also used by audio
+// transcription (DESIGN §44). Null when there are no notes.
+export function staffFromNotes(notes0, { name, perc = false, program, key = 0, L, P = 0, report }) {
+  const notes = notes0.map((x) => ({ ...x, end: perc ? x.start + PPQ : Math.max(x.end, x.start + GRID) })); // a drum hit lasts to the next one, a beat at most
+  if (!notes.length) return null;
+  notes.sort((a, b) => a.start - b.start || a.midi - b.midi);
+  // one line of chords: group by start; a group's end is its shortest note, clipped to the next group
+  const groups = [];
+  for (const x of notes) {
+    const g = groups[groups.length - 1];
+    if (g && g.start === x.start) { g.midis.add(x.midi); g.end = Math.min(g.end, x.end); g.max = Math.max(g.max, x.end); }
+    else groups.push({ start: x.start, end: x.end, max: x.end, midis: new Set([x.midi]) });
+  }
+  let cut = 0;
+  groups.forEach((g, i) => {
+    const next = groups[i + 1];
+    if (next && g.end > next.start) { g.end = next.start; cut++; }
+    else if (g.max > g.end) cut++;
+  });
+  if (cut && !perc) report.count("Overlapping notes shortened to fit one voice", cut);
+
+  const staff = { name, clef: perc ? "percussion" : "treble", brace: false, bars: [],
+    ...(program !== undefined ? { program } : {}) };
+  const pitchesOf = (g) => (perc ? [...g.midis].map(drumPitch).sort((a, b) => a.oct * 7 + a.step - (b.oct * 7 + b.step) || a.drum - b.drum)
+    : [...g.midis].sort((a, b) => a - b).map((m) => spellMidi(m, key)));
+  const emit = (a, b, pitches) => {
+    // split [a,b) at barlines, then into note values; tie all note pieces together
+    const pieces = [];
+    while (a < b) {
+      const bar = a < P ? 0 : Math.floor((a - P) / L) + (P ? 1 : 0);
+      const barEnd = a < P ? P : P + (Math.floor((a - P) / L) + 1) * L;
+      const segEnd = Math.min(b, barEnd);
+      for (const d of splitTicks(segEnd - a)) pieces.push({ bar, d });
+      a = segEnd;
+    }
+    pieces.forEach((p, i) => {
+      while (staff.bars.length <= p.bar) staff.bars.push([]);
+      const on = pitches && (i === 0 || !perc); // a drum hit isn't tied over: the rest of it is rests
+      staff.bars[p.bar].push({ dur: p.d.dur, dots: p.d.dots, tie: !!on && !perc && i < pieces.length - 1,
+        pitches: on ? pitches.map((x) => ({ ...x })) : [] });
+    });
+  };
+  let cursor = 0;
+  let sum = 0, cnt = 0;
+  for (const g of groups) {
+    if (g.start > cursor) emit(cursor, g.start, null);
+    emit(g.start, g.end, pitchesOf(g));
+    cursor = g.end;
+    g.midis.forEach((m) => { sum += m; cnt++; });
+  }
+  if (cnt && sum / cnt < 60 && !perc) staff.clef = "bass";
+  return staff;
 }
 
 // ---------- export (DESIGN §19) ----------
