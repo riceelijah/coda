@@ -2,7 +2,7 @@
 import * as M from "./model.js";
 import { render, SHEET_W, LYRIC_LINE } from "./render.js";
 import { play, stop, isPlaying, audition, prefetch, noteName, forgetUserSound, forgetSfz, renderAudio, wavBytes, recordType, recordCompressed } from "./play.js";
-import { collectSfz, sfzNote } from "./sfz.js";
+import { collectSfz, sfzNote, SFZ_SAMPLE } from "./sfz.js";
 import * as usnd from "./usersounds.js";
 import { GM, FAMILIES } from "./gm.js";
 import { demoScore } from "./demo.js";
@@ -1529,24 +1529,40 @@ async function importSfz(input) {
   const picked = [...input.files];
   input.value = "";
   if (!picked.length) return;
-  const size = picked.reduce((a, f) => a + f.size, 0);
-  if (size > usnd.SFZ_MAX_BYTES) { say(`That's too big (the limit is ${usnd.SFZ_MAX_BYTES / 1048576} MB).`); return; }
+  const size = picked.reduce((a, f) => a + f.size, 0), zips = picked.filter((f) => /\.zip$/i.test(f.name));
+  const gb = (n) => `${n / 1024 ** 3} GB`;
+  if (size > usnd.SFZ_MAX_BYTES) { say(`That's too big (the limit is ${gb(usnd.SFZ_MAX_BYTES)}).`); return; }
+  if (zips.some((f) => f.size > usnd.SFZ_MAX_ZIP)) { say(`That zip is too big (the limit is ${gb(usnd.SFZ_MAX_ZIP)}). Unzip it and import the folder instead.`); return; }
   say("Reading…");
+  // samples are read only when stored, one at a time; .sfz and #include files are read now
+  const isText = (name, n) => !SFZ_SAMPLE.test(name) && n < 4 * 1024 * 1024;
   const files = [];
   try {
     for (const f of picked) {
-      const bytes = new Uint8Array(await f.arrayBuffer());
       if (/\.zip$/i.test(f.name)) {
-        const un = fflate.unzipSync(bytes, { filter: (z) => !z.name.endsWith("/") && !z.name.startsWith("__MACOSX/") });
-        for (const [path, b] of Object.entries(un)) files.push({ path, bytes: b });
-      } else files.push({ path: f.webkitRelativePath || f.name, bytes });
+        const zip = new Uint8Array(await f.arrayBuffer()), names = [];
+        const texts = fflate.unzipSync(zip, { filter: (z) => {
+          if (z.name.endsWith("/") || z.name.startsWith("__MACOSX/")) return false;
+          names.push(z.name);
+          return isText(z.name, z.originalSize);
+        } });
+        for (const path of names) files.push(texts[path] ? { path, bytes: texts[path] } : { path, read: async () => fflate.unzipSync(zip, { filter: (z) => z.name === path })[path] });
+      } else {
+        const path = f.webkitRelativePath || f.name;
+        files.push(isText(f.name, f.size) ? { path, bytes: new Uint8Array(await f.arrayBuffer()) } : { path, read: async () => new Uint8Array(await f.arrayBuffer()) });
+      }
     }
   } catch { say("Couldn't read that zip."); return; }
   const first = picked[0], sfzFile = files.find((f) => /\.sfz$/i.test(f.path));
   const name = (first.webkitRelativePath ? first.webkitRelativePath.split("/")[0] : /\.zip$/i.test(first.name) ? first.name : sfzFile?.path.split("/").pop() || "SFZ").replace(/\.(zip|sfz)$/i, "");
   let added;
-  try { added = await usnd.addSfz(collectSfz(files), name); }
-  catch (e) { say(/sfz|samples/i.test(e.message) ? `Not added: ${e.message.toLowerCase()}.` : "Couldn't store it (browser storage may be full or blocked)."); return; }
+  try { added = await usnd.addSfz(collectSfz(files), name, { onProgress: (k, n) => say(`Storing samples… ${k} of ${n}`) }); }
+  catch (e) {
+    say(/sfz|samples/i.test(e.message) ? `Not added: ${e.message.toLowerCase()}.`
+      : e.name === "QuotaExceededError" ? "Not added: this browser ran out of storage space for it. Deleting other sounds or freeing disk space may help."
+        : "Couldn't store it (browser storage may be full or blocked).");
+    return;
+  }
   say(added.instruments.map((i) => {
     const note = sfzNote(i.report);
     return `Added "${i.name}" (${i.report.regions} region${i.report.regions === 1 ? "" : "s"}${i.report.drums ? `, ${i.report.drums} GM drums` : ""}).${note ? " " + note[0].toUpperCase() + note.slice(1) + "." : ""}`;

@@ -158,6 +158,16 @@ export async function run({ check, eq }) {
     return /1 sample file not found \(gone\.wav\)/.test(sfzNote(kit.report)) || sfzNote(kit.report);
   });
 
+  await check("sfz: samples given as read() are read only if used, one at a time", async () => {
+    const reads = [];
+    const lazy = (path, f) => ({ path, read: async () => { reads.push(path); return wav(f, { secs: 0.05 }); } });
+    const set = collectSfz([{ path: "p.sfz", bytes: enc("<region> sample=a.wav key=60") }, lazy("a.wav", 440), lazy("b.wav", 880)]);
+    if (reads.length) return "read before storing";
+    const { pack } = await addSfz(set, "Lazy", { cacheName: "coda-sfz-test" });
+    await removeSfz(pack, { cacheName: "coda-sfz-test" });
+    return eq(reads, ["a.wav"]) || reads.join();
+  });
+
   await check("sfz: stored in the Cache API, listed, read back, deleted", async () => {
     const opts = { cacheName: "coda-sfz-test" };
     const set = collectSfz([{ path: "a.sfz", bytes: enc("<region> sample=a.wav") }, { path: "a.wav", bytes: wav(440, { secs: 0.05, root: 69 }) }]);

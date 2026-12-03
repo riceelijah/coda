@@ -1082,7 +1082,7 @@ NotePad's name and limits: **layers 1–4** per staff, each its own rhythm; stem
 - **What:** one audio file, the note it was recorded at, and the lowest and highest notes it
   plays. No loop points: long notes stop when the recording does.
 - **Storage:** `src/usersounds.js`, Cache API `coda-user-sounds-v1`, one entry per sound (the
-  file as stored, name/root/low/high in `x-` headers, the name URL-encoded). A file over 20 MB
+  file as stored, name/root/low/high in `x-` headers, the name URL-encoded). A file over 100 MB
   is refused before reading; a file the browser can't decode is refused before storing.
 - **Model:** optional `staff.sound` (the id), set for a whole part by `setStaffSound`;
   `program` stays as the fallback and is what MusicXML saves.
@@ -1728,7 +1728,7 @@ instrument.
 **Import.** Parts and instruments ▸ Your sounds… ▸ *Import folder…* (a directory picker) or *Import
 zip or files…* (a `.zip`, or an `.sfz` picked together with its samples). Every `.sfz` file found
 becomes an instrument; one import is a *pack*, and its samples are stored once even when several
-`.sfz` files share them. Only samples a region uses are kept. Up to 512 MB per import. Nothing is
+`.sfz` files share them. Only samples a region uses are kept, and they are read and stored one at a time, so a folder up to 4 GB imports without holding the library in memory. A zip has to be read whole, so it is capped at 2 GB (the message suggests unzipping a bigger one). The browser's storage quota is the real ceiling; running out is reported as that. Nothing is
 decoded at import: WAV, FLAC and Ogg decode on first use (Safari's Ogg support varies).
 
 **Parser** (`src/sfz.js`, pure). Headers `<control>`, `<global>`, `<master>`, `<group>`, `<region>`;

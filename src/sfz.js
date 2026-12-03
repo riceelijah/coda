@@ -180,24 +180,26 @@ export function normPath(p) {
   return out.join("/").toLowerCase();
 }
 
-// The instruments in a set of files ([{path, bytes}], paths relative to the folder or zip): one
+// The instruments in a set of files ([{path, bytes}], paths relative to the folder or zip; a
+// sample may come as {path, read} instead, read only if it's used, so big libraries aren't held in memory): one
 // per .sfz file, each with its regions pointing at sample numbers. Returns {instruments: [{name,
 // regions, report}], samples: [{path, bytes}] (only those used, each once)}. A region whose sample
 // isn't there is dropped and counted (report.missing).
 export function collectSfz(files) {
   const byPath = new Map(), dec = new TextDecoder();
   for (const f of files) byPath.set(normPath(f.path), f);
+  const text = (f) => (f.bytes ? dec.decode(f.bytes) : null);
   const samples = [], sampleNo = new Map(), instruments = [];
   for (const f of files.filter((x) => /\.sfz$/i.test(x.path)).sort((a, b) => a.path.localeCompare(b.path))) {
     const dir = f.path.replace(/\\/g, "/").split("/").slice(0, -1).join("/");
-    const include = (p) => { const g = byPath.get(normPath(dir + "/" + p)); return g ? dec.decode(g.bytes) : null; };
+    const include = (p) => { const g = byPath.get(normPath(dir + "/" + p)); return g ? text(g) : null; };
     const { regions, report } = parseSfz(dec.decode(f.bytes), { include });
     report.missing = [];
     const kept = [];
     for (const r of regions) {
       const key = normPath(dir + "/" + r.sample), file = byPath.get(key);
       if (!file) { if (!report.missing.includes(r.sample)) report.missing.push(r.sample); continue; }
-      if (!sampleNo.has(key)) { sampleNo.set(key, samples.length); samples.push({ path: file.path, bytes: file.bytes }); }
+      if (!sampleNo.has(key)) { sampleNo.set(key, samples.length); samples.push({ path: file.path, bytes: file.bytes, read: file.read }); }
       kept.push({ ...r, sample: sampleNo.get(key) });
     }
     report.regions = kept.length;

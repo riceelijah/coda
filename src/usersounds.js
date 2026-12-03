@@ -4,7 +4,7 @@
 import { sampleInfo } from "./sfz.js";
 
 const CACHE = "coda-user-sounds-v1";
-export const MAX_BYTES = 20 * 1024 * 1024;
+export const MAX_BYTES = 100 * 1024 * 1024;
 const url = (id) => new URL("coda-user-sound/" + id, location.href).href;
 const int = (v, lo, hi, d) => { const n = parseInt(v, 10); return Number.isInteger(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 
@@ -59,21 +59,27 @@ export async function removeSound(id, { cacheName = CACHE } = {}) {
 // One import (a folder or zip) is a pack: its .sfz files, parsed, in one JSON entry, and each
 // sample it uses once, as stored. A part's sound id is "sfz:<pack>:<n>", the pack's nth instrument.
 const SFZ_CACHE = "coda-sfz-v1";
-export const SFZ_MAX_BYTES = 512 * 1024 * 1024;
+// a folder is read one sample at a time; a zip is held in memory whole, so it gets less
+export const SFZ_MAX_BYTES = 4 * 1024 ** 3, SFZ_MAX_ZIP = 2 * 1024 ** 3;
 const sfzUrl = (pack, what) => new URL(`coda-sfz/${pack}/${what}`, location.href).href;
 export const isSfz = (id) => typeof id === "string" && id.startsWith("sfz:");
 const splitId = (id) => { const [, pack, n] = id.split(":"); return { pack, n: +n }; };
 
 // set: collectSfz's result; name: the pack's (the folder or zip). Returns {pack, instruments: [{id, name, report}]}.
 // Throws when there's no .sfz file, or no region has its sample, or storage fails (nothing is kept).
-export async function addSfz(set, name, { cacheName = SFZ_CACHE, pack = crypto.randomUUID(), info = sampleInfo } = {}) {
+export async function addSfz(set, name, { cacheName = SFZ_CACHE, pack = crypto.randomUUID(), info = sampleInfo, onProgress = () => {} } = {}) {
   const { instruments, samples } = set;
   if (!instruments.length) throw new Error("No .sfz file in it");
   if (!instruments.some((i) => i.regions.length)) throw new Error("None of its samples were found");
   const c = await caches.open(cacheName);
   try {
-    const meta = samples.map((s, k) => ({ path: s.path, ...info(s.bytes, k) }));
-    for (const [k, s] of samples.entries()) await c.put(sfzUrl(pack, "s" + k), new Response(s.bytes, { headers: { "content-type": "application/octet-stream" } }));
+    const meta = [];
+    for (const [k, s] of samples.entries()) { // one sample in memory at a time
+      const bytes = s.bytes ?? await s.read();
+      meta.push({ path: s.path, ...info(bytes, k) });
+      await c.put(sfzUrl(pack, "s" + k), new Response(bytes, { headers: { "content-type": "application/octet-stream" } }));
+      onProgress(k + 1, samples.length);
+    }
     const index = { name: String(name).slice(0, 80), samples: meta, instruments: instruments.map((i) => ({ name: i.name.slice(0, 80), regions: i.regions, report: i.report })) };
     await c.put(sfzUrl(pack, "index.json"), new Response(JSON.stringify(index), { headers: { "content-type": "application/json" } }));
   } catch (e) { await removeSfz(pack, { cacheName }); throw e; }
